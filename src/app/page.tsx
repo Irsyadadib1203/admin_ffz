@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api, API_BASE_URL } from "@/lib/api";
 import Link from "next/link";
+import { getStoredUser } from "@/lib/auth"; // sesuaikan path
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
@@ -153,15 +154,14 @@ const totalProviderBalance = idrProviders.reduce(
     function connect() {
       if (destroyed) return;
 
-      const token = localStorage.getItem("topup_admin_token");
-      if (!token) {
+      if (!getStoredUser()) {
         // Not logged in yet — retry in 2 s
         retryTimeout = setTimeout(connect, 2000);
         return;
       }
 
-      const url = `${API_BASE_URL}/admin/dashboard/stream?token=${encodeURIComponent(token)}`;
-      es = new EventSource(url);
+      const url = `${API_BASE_URL}/admin/dashboard/stream`;
+      es = new EventSource(url, { withCredentials: true });
 
       es.onopen = () => {
         setSseConnected(true);

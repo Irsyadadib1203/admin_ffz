@@ -5,24 +5,13 @@ export const API_BASE_URL =
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true, // kirim cookie HttpOnly
   headers: {
     "Content-Type": "application/json",
   },
 });
 
-// Request interceptor for Bearer token
-api.interceptors.request.use(
-  (config) => {
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem("topup_admin_token");
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+// Request interceptor Bearer dihapus: token tidak lagi ada di JS.
 
 // Response interceptor for auth errors
 api.interceptors.response.use(
@@ -30,9 +19,15 @@ api.interceptors.response.use(
   (error) => {
     if (typeof window !== "undefined" && error.response?.status === 401) {
       if (!window.location.pathname.includes("/login")) {
-        localStorage.removeItem("topup_admin_token");
+        localStorage.removeItem("topup_admin_token"); // sisa token lama
         localStorage.removeItem("topup_admin_user");
-        window.location.href = "/login";
+        // Hapus cookie sesi yang sudah tidak valid, lalu redirect.
+        // Pakai fetch langsung agar tidak ada import melingkar dengan auth.ts.
+        fetch(`${API_BASE_URL}/auth/logout`, { method: "POST", credentials: "include" })
+          .catch(() => {})
+          .finally(() => {
+            window.location.href = "/login";
+          });
       }
     }
     return Promise.reject(error);
