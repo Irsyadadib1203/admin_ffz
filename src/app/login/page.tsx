@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { api, API_BASE_URL } from "@/lib/api";
 import { Lock, Mail, AlertCircle, Eye, EyeOff } from "lucide-react";
-import { api } from "@/lib/api";
 import { setAuthSession } from "@/lib/auth";
 
 export default function LoginPage() {
@@ -18,12 +18,17 @@ export default function LoginPage() {
   const [tempToken, setTempToken] = useState("");
   const [code, setCode] = useState("");
 
-  const finishLogin = (token: string, user: any) => {
+    const finishLogin = async (user: any) => {
     if (!["admin", "superadmin", "operator"].includes(user.role)) {
+      // Server sudah memasang cookie sesi; hapus karena akun ini bukan admin.
+      await fetch(`${API_BASE_URL}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      }).catch(() => {});
       setError("Akun Anda tidak memiliki izin akses Admin Panel.");
       return;
     }
-    setAuthSession(token, user);
+    setAuthSession(user);
     // Paksa admin yang belum punya 2FA untuk mengaktifkannya dulu
     router.push(user.totp_enabled ? "/" : "/security/2fa");
   };
@@ -43,7 +48,7 @@ export default function LoginPage() {
         return;
       }
 
-      finishLogin(data.token, data.user);
+      await finishLogin(data.user);
     } catch (err: any) {
       setError(
         err.response?.data?.message ||
@@ -59,7 +64,7 @@ export default function LoginPage() {
   setError(null);
   try {
     const res = await api.post("/auth/2fa/verify", { temp_token: tempToken, code });
-    finishLogin(res.data.data.token, res.data.data.user);
+   await finishLogin(res.data.data.user);
   } catch (err: any) {
     const msg = err.response?.data?.message || "Kode verifikasi salah.";
     setError(msg);

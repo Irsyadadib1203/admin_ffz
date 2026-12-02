@@ -78,19 +78,15 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   const isLoginPage = pathname === "/login";
 
-  useEffect(() => {
+    useEffect(() => {
     if (isLoginPage) {
       setChecked(true);
       return;
     }
 
-    const token =
-      typeof window !== "undefined"
-        ? localStorage.getItem("topup_admin_token")
-        : null;
-    const user = getStoredUser();
-
-    if (!token || !user) {
+    // Token ada di cookie HttpOnly (tidak terbaca JS). Cukup cek profil cache;
+    // validasi sesi sebenarnya dilakukan backend, 401 ditangani interceptor api.ts.
+    if (!getStoredUser()) {
       router.replace("/login");
       return;
     }
