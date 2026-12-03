@@ -79,8 +79,14 @@ const resourceMeta: Record<
   },
   users: {
     name: "Manajemen User & Reseller",
-    description: "Melihat daftar member, mengubah tier (VIP/Reseller), dan menambah saldo manual.",
+    description: "Melihat daftar member, membuat akun, dan mengubah role atau tier.",
     icon: Users,
+    category: "Pengguna & Keamanan",
+  },
+  balance_adjustment: {
+    name: "Penyesuaian Saldo Manual",
+    description: "Menambah atau mengurangi saldo user/reseller secara manual (wajib verifikasi 2FA).",
+    icon: Wallet,
     category: "Pengguna & Keamanan",
   },
   ip_whitelist: {
@@ -233,6 +239,7 @@ export default function RolesManagementPage() {
         digiflazz: true,
         kiosgamer: true,
         users: true,
+        balance_adjustment: false,
         deposits: true,
         payment_methods: true,
         docs: true,
@@ -251,6 +258,7 @@ export default function RolesManagementPage() {
         digiflazz: false,
         kiosgamer: false,
         users: false,
+        balance_adjustment: false,
         ip_whitelist: false,
         payment_methods: false,
         settings: false,

@@ -5,9 +5,11 @@ import useSWR from "swr";
 import { createPortal } from "react-dom";
 import { Users, Plus, Edit2, Key, Wallet, Shield, Check, X, Copy } from "lucide-react";
 import { api } from "@/lib/api";
+import { getStoredUser } from "@/lib/auth";
 import ConfirmModal from "@/components/ConfirmModal";
 import Pagination from "@/components/Pagination";
 
+const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 const paginatedFetcher = (url: string) => api.get(url).then((res) => res.data);
 
 export default function UsersPage() {
@@ -47,6 +49,24 @@ export default function UsersPage() {
     isLoading: false,
   });
 
+  // Balance adjustment modal state (endpoint terpisah + wajib 2FA)
+  const [isBalanceModalOpen, setIsBalanceModalOpen] = useState(false);
+  const [balanceTargetUser, setBalanceTargetUser] = useState<any | null>(null);
+  const [balanceAmount, setBalanceAmount] = useState<string>("");
+  const [balanceReason, setBalanceReason] = useState<string>("");
+  const [balance2FACode, setBalance2FACode] = useState<string>("");
+  const [balanceLoading, setBalanceLoading] = useState(false);
+  const [balanceError, setBalanceError] = useState<string | null>(null);
+
+  const currentUser = getStoredUser();
+  const isSuperAdmin = currentUser?.role === "superadmin";
+  const { data: permData } = useSWR(
+    currentUser && !isSuperAdmin ? "/admin/rbac/my-permissions" : null,
+    fetcher
+  );
+  const canAdjustBalance =
+    isSuperAdmin || Boolean(permData?.permissions?.includes("balance_adjustment"));
+
   const { data: resData, mutate, isLoading } = useSWR(
     `/admin/users?page=${page}&limit=${limit}&role=${roleFilter}`,
     paginatedFetcher
@@ -62,8 +82,6 @@ export default function UsersPage() {
     phone_number: "",
     role: "member",
     tier: "member",
-    balance_adjustment: 0,
-    adjustment_reason: "Penyesuaian saldo admin",
   });
 
   const formatRupiah = (val: number) => {
@@ -147,10 +165,58 @@ export default function UsersPage() {
       phone_number: user.phone_number || "",
       role: user.role,
       tier: user.tier,
-      balance_adjustment: 0,
-      adjustment_reason: "Penyesuaian saldo admin",
     });
     setIsEditModalOpen(true);
+  };
+
+  const openBalanceModal = (user: any) => {
+    setBalanceTargetUser(user);
+    setBalanceAmount("");
+    setBalanceReason("");
+    setBalance2FACode("");
+    setBalanceError(null);
+    setIsBalanceModalOpen(true);
+  };
+
+  const handleBalanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!balanceTargetUser) return;
+
+    const amountNum = parseFloat(balanceAmount);
+    if (!Number.isFinite(amountNum) || amountNum === 0) {
+      setBalanceError("Masukkan nominal penyesuaian saldo yang valid (tidak boleh 0).");
+      return;
+    }
+    const trimmedReason = balanceReason.trim();
+    if (!trimmedReason) {
+      setBalanceError("Keterangan mutasi wajib diisi.");
+      return;
+    }
+    const trimmedCode = balance2FACode.trim();
+    if (trimmedCode.length !== 6) {
+      setBalanceError("Masukkan 6 digit kode authenticator.");
+      return;
+    }
+
+    setBalanceLoading(true);
+    setBalanceError(null);
+    try {
+      await api.post(`/admin/users/${balanceTargetUser.id}/balance-adjustment`, {
+        amount: amountNum,
+        reason: trimmedReason,
+        code: trimmedCode,
+      });
+      setIsBalanceModalOpen(false);
+      setBalanceTargetUser(null);
+      mutate();
+    } catch (err: any) {
+      setBalanceError(
+        err.response?.data?.message || "Gagal menyesuaikan saldo pengguna."
+      );
+      setBalance2FACode("");
+    } finally {
+      setBalanceLoading(false);
+    }
   };
 
   const handleEditSubmit = (e: React.FormEvent) => {
@@ -166,8 +232,6 @@ export default function UsersPage() {
         name: formData.name,
         role: formData.role,
         tier: formData.tier,
-        balance_adjustment: formData.balance_adjustment,
-        adjustment_reason: formData.adjustment_reason,
       });
       setConfirmEdit({ isOpen: false, isLoading: false });
       setIsEditModalOpen(false);
@@ -239,8 +303,6 @@ export default function UsersPage() {
                 phone_number: "",
                 role: "member",
                 tier: "member",
-                balance_adjustment: 0,
-                adjustment_reason: "",
               });
               setIsCreateModalOpen(true);
             }}
@@ -317,13 +379,24 @@ export default function UsersPage() {
                     )}
                   </td>
                   <td className="py-3.5 px-5 text-right">
-                    <button
-                      onClick={() => requestOpenEdit(u)}
-                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-                      title="Edit Pengguna (Verifikasi 2FA)"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      {canAdjustBalance && (
+                        <button
+                          onClick={() => openBalanceModal(u)}
+                          className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 transition-colors"
+                          title="Sesuaikan Saldo (Wajib 2FA)"
+                        >
+                          <Wallet className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => requestOpenEdit(u)}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                        title="Edit Pengguna (Verifikasi 2FA)"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -361,7 +434,7 @@ export default function UsersPage() {
             >
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <h3 className="text-lg font-bold text-white">
-                  Edit Pengguna & Saldo: {selectedUser.name}
+                  Edit Pengguna: {selectedUser.name}
                 </h3>
                 <button
                   type="button"
@@ -402,44 +475,29 @@ export default function UsersPage() {
                   </select>
                 </div>
 
-                {/* Balance Adjustment Section */}
-                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
-                  <span className="text-[11px] font-bold text-amber-400 block">
-                    Penyesuaian Saldo Akun (Saat ini: {formatRupiah(selectedUser.balance)})
-                  </span>
-
-                  <div>
-                    <label className="block text-slate-400 mb-1">
-                      Tambah (+) atau Kurang (-) Saldo Rp
-                    </label>
-                    <input
-                      type="number"
-                      value={formData.balance_adjustment}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          balance_adjustment: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      placeholder="0"
-                      className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-3 text-slate-100 font-semibold focus:outline-none"
-                    />
+                {canAdjustBalance && (
+                  <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] font-bold text-amber-400 block">
+                        Saldo: {formatRupiah(selectedUser.balance)}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        Mutasi saldo memakai endpoint khusus &amp; verifikasi 2FA
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditModalOpen(false);
+                        openBalanceModal(selectedUser);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 font-semibold whitespace-nowrap transition-colors"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>Sesuaikan Saldo</span>
+                    </button>
                   </div>
-
-                  <div>
-                    <label className="block text-slate-400 mb-1">
-                      Keterangan Mutasi
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.adjustment_reason}
-                      onChange={(e) =>
-                        setFormData({ ...formData, adjustment_reason: e.target.value })
-                      }
-                      className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-3 text-slate-100 focus:outline-none"
-                    />
-                  </div>
-                </div>
+                )}
 
                 {/* H2H API Key Section */}
                 <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
@@ -642,30 +700,160 @@ export default function UsersPage() {
           document.body
         )}
 
-      {/* Confirmation Modal - Edit User / Balance Adjustment */}
+      {/* Confirmation Modal - Edit User */}
       <ConfirmModal
         isOpen={confirmEdit.isOpen}
         onClose={() => setConfirmEdit({ isOpen: false, isLoading: false })}
         onConfirm={executeUpdateUser}
-        title="Simpan Perubahan Akun & Saldo?"
+        title="Simpan Perubahan Akun?"
         message={
           <>
             Perubahan untuk akun <strong className="text-white">{selectedUser?.name}</strong>:
             <ul className="mt-2 space-y-1 text-slate-300">
+              <li>• Nama: <span className="font-semibold text-white">{formData.name}</span></li>
               <li>• Role: <span className="font-semibold text-indigo-300 uppercase">{formData.role}</span></li>
-              {formData.balance_adjustment !== 0 && (
-                <li className="text-amber-400 font-bold">
-                  • Penyesuaian Saldo: {formData.balance_adjustment > 0 ? "+" : ""}{formatRupiah(formData.balance_adjustment)}
-                </li>
-              )}
             </ul>
           </>
         }
         confirmText="Ya, Simpan Perubahan"
         cancelText="Periksa Lagi"
-        variant={formData.balance_adjustment !== 0 ? "warning" : "primary"}
+        variant="primary"
         isLoading={confirmEdit.isLoading}
       />
+
+      {/* Modal Penyesuaian Saldo (Endpoint Terpisah + Wajib 2FA) */}
+      {isBalanceModalOpen && balanceTargetUser &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto"
+            onClick={() => {
+              if (!balanceLoading) {
+                setIsBalanceModalOpen(false);
+                setBalanceError(null);
+              }
+            }}
+          >
+            <div
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 my-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                    <Wallet className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-white">
+                      Sesuaikan Saldo Pengguna
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      {balanceTargetUser.name} • Saldo saat ini:{" "}
+                      <span className="text-emerald-400 font-semibold">
+                        {formatRupiah(balanceTargetUser.balance)}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={balanceLoading}
+                  onClick={() => {
+                    setIsBalanceModalOpen(false);
+                    setBalanceError(null);
+                  }}
+                  className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleBalanceSubmit} className="space-y-3.5 text-xs">
+                {balanceError && (
+                  <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">
+                    {balanceError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">
+                    Nominal Penyesuaian (+ tambah / - kurang) Rp *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    step="any"
+                    value={balanceAmount}
+                    onChange={(e) => {
+                      setBalanceAmount(e.target.value);
+                      if (balanceError) setBalanceError(null);
+                    }}
+                    placeholder="Contoh: 50000 atau -25000"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2 px-3 text-slate-100 font-semibold focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">
+                    Keterangan Mutasi *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={balanceReason}
+                    onChange={(e) => {
+                      setBalanceReason(e.target.value);
+                      if (balanceError) setBalanceError(null);
+                    }}
+                    placeholder="Contoh: Koreksi deposit / bonus mitra"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl py-2 px-3 text-slate-100 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">
+                    Kode 6-Digit Authenticator (2FA) *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={6}
+                    value={balance2FACode}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, "").slice(0, 6);
+                      setBalance2FACode(val);
+                      if (balanceError) setBalanceError(null);
+                    }}
+                    placeholder="000000"
+                    className="w-full text-center tracking-[0.5em] font-mono text-lg py-2 px-3 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-800">
+                  <button
+                    type="button"
+                    disabled={balanceLoading}
+                    onClick={() => {
+                      setIsBalanceModalOpen(false);
+                      setBalanceError(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={balanceLoading || balance2FACode.length !== 6}
+                    className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold shadow-lg shadow-amber-600/20 transition-colors"
+                  >
+                    {balanceLoading ? "Memproses..." : "Terapkan Penyesuaian"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Confirmation Modal - Create Admin User */}
       <ConfirmModal
