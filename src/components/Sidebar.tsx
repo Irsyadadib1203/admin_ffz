@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import NextImage from "next/image";
 import { usePathname } from "next/navigation";
-import useSWR from "swr";
 import {
   LayoutDashboard,
   Gamepad2,
@@ -28,9 +27,7 @@ import {
   Ticket,
 } from "lucide-react";
 import { clearAuthSession, getStoredUser } from "@/lib/auth";
-import { api } from "@/lib/api";
-
-const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
+import { useMyPermissions } from "@/lib/permissions";
 
 interface SubNavItem {
   name: string;
@@ -80,9 +77,8 @@ interface SidebarProps {
 export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
   const currentUser = getStoredUser();
-  const isSuperAdmin = currentUser?.role === "superadmin";
 
-    const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const open: Record<string, boolean> = {};
@@ -96,22 +92,20 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
     }
   }, [pathname]);
 
-  const { data: permData } = useSWR(
-    currentUser ? "/admin/rbac/my-permissions" : null,
-    fetcher
+  const { role: serverRole, permissions, isSuperAdmin } = useMyPermissions(
+    Boolean(currentUser) && pathname !== "/login"
   );
 
   // Hide sidebar on login page
   if (pathname === "/login") return null;
 
-  // Filter accessible navigation items
+  // Filter accessible navigation items using server-verified role & permissions
   const accessibleItems = allNavItems.filter((item) => {
     if (item.children) {
       if (isSuperAdmin) return true;
       return (
-        item.children.some((child) =>
-          permData?.permissions?.includes(child.resource)
-        ) || permData?.permissions?.includes(item.resource)
+        item.children.some((child) => permissions?.includes(child.resource)) ||
+        Boolean(permissions?.includes(item.resource))
       );
     }
     // Roles management is strictly for superadmin
@@ -123,17 +117,17 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
       return true;
     }
     // If permission data is still loading, allow dashboard and finance as safe fallback
-    if (!permData?.permissions) {
+    if (!permissions) {
       return item.resource === "dashboard" || item.resource === "finance";
     }
     if (item.resource === "finance") {
       return (
-        permData.permissions.includes("finance") ||
-        permData.permissions.includes("dashboard") ||
-        permData.permissions.includes("transactions")
+        permissions.includes("finance") ||
+        permissions.includes("dashboard") ||
+        permissions.includes("transactions")
       );
     }
-    return permData.permissions.includes(item.resource);
+    return permissions.includes(item.resource);
   });
 
   return (
@@ -168,9 +162,9 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
               <h1 className="font-bold text-sm text-white leading-none">IRXPlay Admin</h1>
               <div className="flex items-center gap-1.5 mt-1">
                 <span className="text-[10px] text-indigo-400 font-medium">Golang Engine</span>
-                {currentUser?.role && (
+                {(serverRole || currentUser?.role) && (
                   <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-slate-800 text-slate-300 border border-slate-700">
-                    {currentUser.role}
+                    {serverRole || currentUser?.role}
                   </span>
                 )}
               </div>

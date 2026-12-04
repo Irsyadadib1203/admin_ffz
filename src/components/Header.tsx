@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, Moon, Sun, User as UserIcon } from "lucide-react";
 import { getStoredUser, AdminUser } from "@/lib/auth";
+import { useMyPermissions } from "@/lib/permissions";
 
 interface HeaderProps {
   onMenuClick?: () => void;
@@ -14,6 +15,7 @@ export default function Header({ onMenuClick, sidebarOpen }: HeaderProps) {
   const pathname = usePathname();
   const [user, setUser] = useState<AdminUser | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const { role: serverRole } = useMyPermissions(pathname !== "/login");
 
   useEffect(() => {
     setUser(getStoredUser());
@@ -120,7 +122,7 @@ export default function Header({ onMenuClick, sidebarOpen }: HeaderProps) {
               {user?.name || "Administrator"}
             </p>
             <span className="text-[10px] text-slate-400 uppercase font-medium">
-              {user?.role || "SUPERADMIN"}
+              {serverRole || user?.role || "ADMIN"}
             </span>
           </div>
         </div>

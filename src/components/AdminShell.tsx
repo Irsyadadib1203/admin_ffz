@@ -2,15 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import useSWR from "swr";
-import { Lock, ArrowLeft, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import { getStoredUser } from "@/lib/auth";
-import { api } from "@/lib/api";
-
-const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
+import { useMyPermissions } from "@/lib/permissions";
 
 const pathToResourceMap: Record<string, string> = {
   "/": "dashboard",
@@ -69,14 +66,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   };
 
   const currentUser = getStoredUser();
-  const isSuperAdmin = currentUser?.role === "superadmin";
-
-  const { data: permData, isLoading: isPermLoading } = useSWR(
-    currentUser && !isSuperAdmin ? "/admin/rbac/my-permissions" : null,
-    fetcher
-  );
-
   const isLoginPage = pathname === "/login";
+  const {
+    role: serverRole,
+    permissions,
+    isSuperAdmin,
+    isLoading: isPermLoading,
+  } = useMyPermissions(Boolean(currentUser) && !isLoginPage);
 
     useEffect(() => {
     if (isLoginPage) {
@@ -99,8 +95,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     return <>{children}</>;
   }
 
-  // Tunggu pengecekan auth token selesai dulu sebelum render
-  if (!checked) {
+  // Tunggu pengecekan auth token dan RBAC server selesai sebelum render halaman terlindungi
+  if (!checked || (Boolean(currentUser) && isPermLoading)) {
     return (
       <div className="min-h-screen w-full flex items-center justify-center bg-slate-950">
         <p className="text-sm text-slate-400">Memeriksa sesi login...</p>
@@ -108,7 +104,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     );
   }
 
-  // Check RBAC route authorization
+  // Check RBAC route authorization using server-verified role & permissions
   let isAccessDenied = false;
   if (!isSuperAdmin) {
     if (pathname === "/roles") {
@@ -117,8 +113,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       const requiredResource = pathToResourceMap[pathname];
       if (
         requiredResource &&
-        permData?.permissions &&
-        !permData.permissions.includes(requiredResource)
+        permissions &&
+        !permissions.includes(requiredResource)
       ) {
         isAccessDenied = true;
       }
@@ -143,7 +139,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               </div>
               <h2 className="text-lg font-bold text-white">Akses Ditolak (403)</h2>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Role akun Anda (<strong>{currentUser?.role}</strong>) tidak memiliki izin untuk
+                Role akun Anda (<strong>{serverRole || "tidak diketahui"}</strong>) tidak memiliki izin untuk
                 mengakses halaman ini. Silakan hubungi <strong>SuperAdmin</strong> jika Anda memerlukan akses ke fitur ini.
               </p>
               <div className="pt-2">

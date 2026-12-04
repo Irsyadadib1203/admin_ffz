@@ -5,11 +5,10 @@ import useSWR from "swr";
 import { createPortal } from "react-dom";
 import { Users, Plus, Edit2, Key, Wallet, Shield, Check, X, Copy } from "lucide-react";
 import { api } from "@/lib/api";
-import { getStoredUser } from "@/lib/auth";
+import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
 import Pagination from "@/components/Pagination";
 
-const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 const paginatedFetcher = (url: string) => api.get(url).then((res) => res.data);
 
 export default function UsersPage() {
@@ -58,14 +57,9 @@ export default function UsersPage() {
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [balanceError, setBalanceError] = useState<string | null>(null);
 
-  const currentUser = getStoredUser();
-  const isSuperAdmin = currentUser?.role === "superadmin";
-  const { data: permData } = useSWR(
-    currentUser && !isSuperAdmin ? "/admin/rbac/my-permissions" : null,
-    fetcher
-  );
+  const { isSuperAdmin, permissions } = useMyPermissions();
   const canAdjustBalance =
-    isSuperAdmin || Boolean(permData?.permissions?.includes("balance_adjustment"));
+    isSuperAdmin || Boolean(permissions?.includes("balance_adjustment"));
 
   const { data: resData, mutate, isLoading } = useSWR(
     `/admin/users?page=${page}&limit=${limit}&role=${roleFilter}`,

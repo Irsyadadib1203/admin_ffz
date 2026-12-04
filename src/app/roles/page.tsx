@@ -26,7 +26,7 @@ import {
   Lock,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { getStoredUser } from "@/lib/auth";
+import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
@@ -128,8 +128,7 @@ const resourceMeta: Record<
 };
 
 export default function RolesManagementPage() {
-  const currentUser = getStoredUser();
-  const isSuperAdmin = currentUser?.role === "superadmin";
+  const { isSuperAdmin } = useMyPermissions();
 
   const { data: rbacData, mutate: refreshMatrix, isLoading } = useSWR(
     isSuperAdmin ? "/admin/rbac/permissions" : null,
