@@ -28,6 +28,10 @@ type TelegramSettings = {
   enabled: boolean;
   bot_token: string;
   chat_id: string;
+  security_chat_id: string;
+  pending_chat_id: string;
+  price_change_chat_id: string;
+  price_compare_chat_id: string;
   min_balance: Record<string, number | string>;
   stuck_minutes: number;
 };
@@ -149,20 +153,29 @@ export default function SettingsPage() {
     enabled: false,
     bot_token: "",
     chat_id: "",
+    security_chat_id: "",
+    pending_chat_id: "",
+    price_change_chat_id: "",
+    price_compare_chat_id: "",
     min_balance: {},
     stuck_minutes: 5,
   });
   const [showBotToken, setShowBotToken] = useState(false);
   const [savingTg, setSavingTg] = useState(false);
-  const [testingTg, setTestingTg] = useState(false);
+  const [testingChannel, setTestingChannel] = useState<string | null>(null);
   const [tgMsg, setTgMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
     if (tgData) {
+      const pending = tgData.pending_chat_id ?? tgData.chat_id ?? "";
       setTgForm({
         enabled: tgData.enabled ?? false,
         bot_token: tgData.bot_token ?? "",
-        chat_id: tgData.chat_id ?? "",
+        chat_id: pending,
+        security_chat_id: tgData.security_chat_id ?? "",
+        pending_chat_id: pending,
+        price_change_chat_id: tgData.price_change_chat_id ?? "",
+        price_compare_chat_id: tgData.price_compare_chat_id ?? "",
         min_balance: tgData.min_balance ?? {},
         stuck_minutes: tgData.stuck_minutes ?? 5,
       });
@@ -173,7 +186,11 @@ export default function SettingsPage() {
     setTgMsg(null);
     setSavingTg(true);
     try {
-      await api.put("/admin/settings/telegram", tgForm);
+      const payload = {
+        ...tgForm,
+        chat_id: tgForm.pending_chat_id,
+      };
+      await api.put("/admin/settings/telegram", payload);
       await mutateTg();
       setTgMsg({ type: "success", text: "Konfigurasi Telegram berhasil disimpan!" });
     } catch (err: any) {
@@ -183,16 +200,20 @@ export default function SettingsPage() {
     }
   };
 
-  const handleTestTelegram = async () => {
+  const handleTestTelegram = async (
+    channel: "pending" | "security" | "price_change" | "price_compare",
+    chatId: string,
+    label: string
+  ) => {
     setTgMsg(null);
-    setTestingTg(true);
+    setTestingChannel(channel);
     try {
-      await api.post("/admin/settings/telegram/test");
-      setTgMsg({ type: "success", text: "Pesan test berhasil dikirim ke Telegram! Cek bot Anda." });
+      await api.post("/admin/settings/telegram/test", { channel, chat_id: chatId });
+      setTgMsg({ type: "success", text: `Pesan test (${label}) berhasil dikirim ke Telegram!` });
     } catch (err: any) {
-      setTgMsg({ type: "error", text: err?.response?.data?.message || "Gagal mengirim pesan test." });
+      setTgMsg({ type: "error", text: err?.response?.data?.message || `Gagal mengirim pesan test (${label}).` });
     } finally {
-      setTestingTg(false);
+      setTestingChannel(null);
     }
   };
 
@@ -431,7 +452,7 @@ export default function SettingsPage() {
           <div className="flex-1">
             <h3 className="text-sm font-bold text-white">Notifikasi Telegram Bot</h3>
             <p className="text-[11px] text-slate-400">
-              Kirim notifikasi otomatis ke Telegram saat saldo provider rendah atau transaksi stuck
+              Pisahkan Chat ID tujuan untuk keamanan, transaksi pending (termasuk saldo &amp; cek nick), perubahan harga, dan perbandingan harga
             </p>
           </div>
           <label className="flex items-center gap-2 cursor-pointer">
@@ -457,10 +478,12 @@ export default function SettingsPage() {
         <div className="rounded-xl border border-sky-500/20 bg-sky-500/5 p-3.5 text-xs text-sky-200 flex gap-2.5">
           <Bell className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-semibold">Bot ini akan mengirim notifikasi otomatis setiap 5 menit untuk:</p>
+            <p className="font-semibold">Notifikasi Telegram yang dikirim bot ini:</p>
             <ul className="list-disc list-inside text-sky-300/80 space-y-0.5">
-              <li>Saldo provider di bawah batas minimum yang ditentukan</li>
-              <li>Transaksi yang stuck di status &quot;processing&quot; melebihi waktu threshold</li>
+              <li><b>Keamanan:</b> Percobaan login gagal berulang &amp; pemblokiran IP otomatis</li>
+              <li><b>Transaksi Pending, Saldo &amp; Cek Nick (CN):</b> Alert langsung per provider + interval tiap 1 menit saat ada transaksi pending, alert saldo minimum tiap 5 menit, dan perintah <code>cn</code></li>
+              <li><b>Perubahan Harga:</b> Perubahan harga modal SKU dari masing-masing provider</li>
+              <li><b>Perbandingan Harga:</b> Alert saat provider termurah suatu nominal berpindah dari provider lama ke provider baru beserta status penggunaannya</li>
             </ul>
           </div>
         </div>
@@ -483,45 +506,145 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {/* Bot Token */}
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1.5">
+            Bot Token <span className="text-slate-600">(dari @BotFather)</span>
+          </label>
+          <div className="relative">
+            <Bot className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+            <input
+              type={showBotToken ? "text" : "password"}
+              value={tgForm.bot_token}
+              onChange={(e) => setTgForm((f) => ({ ...f, bot_token: e.target.value }))}
+              placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v..."
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => setShowBotToken((v) => !v)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+            >
+              {showBotToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Separated Destination Chat IDs */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Bot Token */}
+          {/* Security Chat ID */}
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1.5">
-              Bot Token <span className="text-slate-600">(dari @BotFather)</span>
+              Chat ID Trigger Keamanan <span className="text-slate-600">(Security Alert)</span>
             </label>
-            <div className="relative">
-              <Bot className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
-              <input
-                type={showBotToken ? "text" : "password"}
-                value={tgForm.bot_token}
-                onChange={(e) => setTgForm((f) => ({ ...f, bot_token: e.target.value }))}
-                placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v..."
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
-              />
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Shield className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={tgForm.security_chat_id}
+                  onChange={(e) => setTgForm((f) => ({ ...f, security_chat_id: e.target.value }))}
+                  placeholder="-1001234567890"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
+                />
+              </div>
               <button
                 type="button"
-                onClick={() => setShowBotToken((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                onClick={() => handleTestTelegram("security", tgForm.security_chat_id, "Trigger Keamanan")}
+                disabled={testingChannel !== null || !tgForm.bot_token || !tgForm.security_chat_id}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all disabled:opacity-40 flex items-center gap-1.5 shrink-0"
+                title="Kirim pesan test ke Chat ID Trigger Keamanan"
               >
-                {showBotToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                {testingChannel === "security" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Test
               </button>
             </div>
           </div>
 
-          {/* Chat ID */}
+          {/* Pending + Balance + CN Chat ID */}
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1.5">
-              Chat ID <span className="text-slate-600">(user/group/channel)</span>
+              Chat ID Transaksi Pending <span className="text-slate-600">(termasuk Saldo &amp; Cek Nick /cn)</span>
             </label>
-            <div className="relative">
-              <Send className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
-              <input
-                type="text"
-                value={tgForm.chat_id}
-                onChange={(e) => setTgForm((f) => ({ ...f, chat_id: e.target.value }))}
-                placeholder="-1001234567890"
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
-              />
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Send className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={tgForm.pending_chat_id}
+                  onChange={(e) => setTgForm((f) => ({ ...f, pending_chat_id: e.target.value, chat_id: e.target.value }))}
+                  placeholder="-1001234567890"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleTestTelegram("pending", tgForm.pending_chat_id, "Transaksi Pending / Saldo / CN")}
+                disabled={testingChannel !== null || !tgForm.bot_token || !tgForm.pending_chat_id}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all disabled:opacity-40 flex items-center gap-1.5 shrink-0"
+                title="Kirim pesan test ke Chat ID Transaksi Pending / Saldo / CN"
+              >
+                {testingChannel === "pending" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Test
+              </button>
+            </div>
+          </div>
+
+          {/* Price Change Chat ID */}
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">
+              Chat ID Trigger Perubahan Harga <span className="text-slate-600">(Update Harga SKU Provider)</span>
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Send className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={tgForm.price_change_chat_id}
+                  onChange={(e) => setTgForm((f) => ({ ...f, price_change_chat_id: e.target.value }))}
+                  placeholder="-1001234567890"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleTestTelegram("price_change", tgForm.price_change_chat_id, "Perubahan Harga")}
+                disabled={testingChannel !== null || !tgForm.bot_token || !tgForm.price_change_chat_id}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all disabled:opacity-40 flex items-center gap-1.5 shrink-0"
+                title="Kirim pesan test ke Chat ID Trigger Perubahan Harga"
+              >
+                {testingChannel === "price_change" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Test
+              </button>
+            </div>
+          </div>
+
+          {/* Price Compare Chat ID */}
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">
+              Chat ID Trigger Perbandingan Harga <span className="text-slate-600">(Provider Termurah Berubah)</span>
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Send className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={tgForm.price_compare_chat_id}
+                  onChange={(e) => setTgForm((f) => ({ ...f, price_compare_chat_id: e.target.value }))}
+                  placeholder="-1001234567890"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleTestTelegram("price_compare", tgForm.price_compare_chat_id, "Perbandingan Harga")}
+                disabled={testingChannel !== null || !tgForm.bot_token || !tgForm.price_compare_chat_id}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all disabled:opacity-40 flex items-center gap-1.5 shrink-0"
+                title="Kirim pesan test ke Chat ID Trigger Perbandingan Harga"
+              >
+                {testingChannel === "price_compare" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Test
+              </button>
             </div>
           </div>
         </div>
@@ -623,16 +746,16 @@ export default function SettingsPage() {
         {/* Action Buttons */}
         <div className="flex items-center justify-between pt-2 border-t border-slate-800">
           <button
-            onClick={handleTestTelegram}
-            disabled={testingTg || !tgForm.bot_token || !tgForm.chat_id}
+            onClick={() => handleTestTelegram("pending", tgForm.pending_chat_id, "Transaksi Pending / Saldo / CN")}
+            disabled={testingChannel !== null || !tgForm.bot_token || !tgForm.pending_chat_id}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all disabled:opacity-40"
           >
-            {testingTg ? (
+            {testingChannel === "pending" ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Send className="w-3.5 h-3.5" />
             )}
-            Kirim Pesan Test
+            Test Chat Pending / Saldo
           </button>
 
           <button

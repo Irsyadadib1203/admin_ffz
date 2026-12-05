@@ -128,7 +128,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         onClose={closeSidebar}
       />
       <div className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
-        sidebarOpen ? "pl-0 md:pl-64" : "pl-0"
+        sidebarOpen ? "pl-0 md:pl-64" : "pl-0 md:pl-20"
       }`}>
         <Header onMenuClick={toggleSidebar} sidebarOpen={sidebarOpen} />
         <main className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto max-w-7xl w-full mx-auto">

@@ -152,51 +152,101 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
 
       {/* Sidebar Container */}
       <aside
-        className={`w-64 bg-slate-900 border-r border-slate-800 flex flex-col h-screen fixed left-0 top-0 z-50 transition-transform duration-300 ease-in-out ${
-          isOpen ? "translate-x-0 shadow-2xl shadow-black/80 md:shadow-none" : "-translate-x-full"
+        className={`bg-slate-900 border-r border-slate-800 flex flex-col h-screen fixed left-0 top-0 z-50 transition-all duration-300 ease-in-out ${
+          isOpen
+            ? "w-64 translate-x-0 shadow-2xl shadow-black/80 md:shadow-none"
+            : "w-64 -translate-x-full md:w-20 md:translate-x-0"
         }`}
       >
         {/* Brand header */}
-        <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <NextImage
-              src="/logo.png"
-              alt="IRXPlay Logo"
-              width={34}
-              height={34}
-              className="object-contain"
-              priority
-            />
-            <div>
-              <h1 className="font-bold text-sm text-white leading-none">IRXPlay Admin</h1>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className="text-[10px] text-indigo-400 font-medium">Golang Engine</span>
-                {(serverRole || currentUser?.role) && (
-                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-slate-800 text-slate-300 border border-slate-700">
-                    {serverRole || currentUser?.role}
-                  </span>
-                )}
+        <div
+          className={`h-16 flex items-center border-b border-slate-800 ${
+            isOpen ? "justify-between px-6" : "justify-center px-3"
+          }`}
+        >
+          {isOpen ? (
+            <>
+              <div className="flex items-center gap-3">
+                <NextImage
+                  src="/logo.png"
+                  alt="IRXPlay Logo"
+                  width={34}
+                  height={34}
+                  className="object-contain"
+                  priority
+                />
+                <div>
+                  <h1 className="font-bold text-sm text-white leading-none">IRXPlay Admin</h1>
+                  <div className="flex items-center gap-1.5 mt-1">
+                    <span className="text-[10px] text-indigo-400 font-medium">Golang Engine</span>
+                    {(serverRole || currentUser?.role) && (
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-slate-800 text-slate-300 border border-slate-700">
+                        {serverRole || currentUser?.role}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
 
-          {/* Close button */}
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            title="Tutup sidebar"
-            aria-label="Tutup sidebar"
-          >
-            <X className="w-5 h-5" />
-          </button>
+              {/* Close button */}
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                title="Tutup sidebar"
+                aria-label="Tutup sidebar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </>
+          ) : (
+            <Link
+              href="/"
+              title="IRXPlay Admin"
+              aria-label="IRXPlay Admin"
+              className="flex items-center justify-center p-1.5 rounded-xl hover:bg-slate-800/60 transition-colors"
+            >
+              <NextImage
+                src="/logo.png"
+                alt="IRXPlay Logo"
+                width={34}
+                height={34}
+                className="object-contain"
+                priority
+              />
+            </Link>
+          )}
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
+        <nav className={`flex-1 py-4 space-y-1 overflow-y-auto custom-scrollbar ${isOpen ? "px-3" : "px-2"}`}>
           {accessibleItems.map((item) => {
             if (item.children) {
               const isParentActive = item.children.some((c) => pathname.startsWith(c.href));
               const Icon = item.icon;
+              const topChild =
+                (isSuperAdmin
+                  ? item.children[0]
+                  : item.children.find((child) => permissions?.includes(child.resource)) ??
+                    item.children[0]) || item.children[0];
+
+              if (!isOpen) {
+                return (
+                  <Link
+                    key={item.name}
+                    href={topChild.href}
+                    title={`${item.name} → ${topChild.name}`}
+                    aria-label={item.name}
+                    className={`w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all ${
+                      isParentActive
+                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                    }`}
+                  >
+                    <Icon className={`w-5 h-5 ${isParentActive ? "text-white" : "text-slate-400"}`} />
+                  </Link>
+                );
+              }
+
               return (
                 <div key={item.name} className="space-y-1">
                   <button
@@ -257,6 +307,34 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
             const Icon = item.icon;
             const isRoleItem = item.resource === "roles";
 
+            if (!isOpen) {
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href!}
+                  title={item.name}
+                  aria-label={item.name}
+                  className={`w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all ${
+                    isActive
+                      ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+                      : isRoleItem
+                      ? "text-indigo-400 hover:text-indigo-300 hover:bg-indigo-950/40"
+                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                  }`}
+                >
+                  <Icon
+                    className={`w-5 h-5 ${
+                      isActive
+                        ? "text-white"
+                        : isRoleItem
+                        ? "text-indigo-400"
+                        : "text-slate-400"
+                    }`}
+                  />
+                </Link>
+              );
+            }
+
             return (
               <Link
                 key={item.name}
@@ -297,13 +375,17 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
         </nav>
 
         {/* Footer / Logout */}
-        <div className="p-4 border-t border-slate-800">
+        <div className={`border-t border-slate-800 ${isOpen ? "p-4" : "p-2"}`}>
           <button
             onClick={clearAuthSession}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors"
+            title={!isOpen ? "Log Out" : undefined}
+            aria-label="Log Out"
+            className={`flex items-center rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors ${
+              isOpen ? "w-full gap-3 px-3 py-2.5" : "w-11 h-11 mx-auto justify-center"
+            }`}
           >
-            <LogOut className="w-4 h-4" />
-            Log Out
+            <LogOut className={isOpen ? "w-4 h-4" : "w-5 h-5"} />
+            {isOpen && <span>Log Out</span>}
           </button>
         </div>
       </aside>
