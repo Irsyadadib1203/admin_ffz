@@ -15,7 +15,6 @@ const pathToResourceMap: Record<string, string> = {
   "/games": "games",
   "/nominals": "nominals",
 	"/price-compare": "nominals",
-  "/digiflazz": "digiflazz",
   "/kiosgamer": "kiosgamer",
   "/ip-whitelist": "ip_whitelist",
   "/users": "users",

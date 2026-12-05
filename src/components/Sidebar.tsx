@@ -57,7 +57,6 @@ const allNavItems: NavItem[] = [
     resource: "settings",
     children: [
       { name: "Kiosgamer Center", href:"/kiosgamer", resource: "kiosgamer" },
-      { name: "Digiflazz Center", href: "/digiflazz", resource: "digiflazz" },
       { name: "Voca Center", href: "/voca", resource: "settings" },
       { name: "TopupKuy Center", href: "/topupkuy", resource: "settings" },
     ],
