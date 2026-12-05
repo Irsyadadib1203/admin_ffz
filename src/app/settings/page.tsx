@@ -33,7 +33,6 @@ type TelegramSettings = {
   price_change_chat_id: string;
   price_compare_chat_id: string;
   min_balance: Record<string, number | string>;
-  stuck_minutes: number;
 };
 
 type ProviderItem = {
@@ -158,7 +157,6 @@ export default function SettingsPage() {
     price_change_chat_id: "",
     price_compare_chat_id: "",
     min_balance: {},
-    stuck_minutes: 5,
   });
   const [showBotToken, setShowBotToken] = useState(false);
   const [savingTg, setSavingTg] = useState(false);
@@ -177,7 +175,6 @@ export default function SettingsPage() {
         price_change_chat_id: tgData.price_change_chat_id ?? "",
         price_compare_chat_id: tgData.price_compare_chat_id ?? "",
         min_balance: tgData.min_balance ?? {},
-        stuck_minutes: tgData.stuck_minutes ?? 5,
       });
     }
   }, [tgData]);
@@ -647,25 +644,6 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
-        </div>
-
-        {/* Stuck TX Threshold */}
-        <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1.5">
-            <AlertTriangle className="w-3.5 h-3.5 inline mr-1 text-amber-400" />
-            Threshold Transaksi Stuck (menit)
-          </label>
-          <input
-            type="number"
-            min={1}
-            max={60}
-            value={tgForm.stuck_minutes}
-            onChange={(e) => setTgForm((f) => ({ ...f, stuck_minutes: parseInt(e.target.value) || 5 }))}
-            className="w-full max-w-xs bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all"
-          />
-          <p className="text-[11px] text-slate-500 mt-1">
-            Notifikasi dikirim jika transaksi stuck di processing lebih dari waktu ini
-          </p>
         </div>
 
         {/* Per-Provider Minimum Balance */}
