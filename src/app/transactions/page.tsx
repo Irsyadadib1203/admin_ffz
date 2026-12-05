@@ -58,6 +58,41 @@ const prettyJSON = (value: any): string => {
   return typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2);
 };
 
+const todayLocal = () => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+const fmtDateTime = (v?: string | null) => (v ? new Date(v).toLocaleString("id-ID") : "-");
+
+function CopyButton({ text, title }: { text?: string | null; title?: string }) {
+  const [copied, setCopied] = useState(false);
+  if (!text || text === "-") return null;
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      alert("Gagal menyalin. Salin manual.");
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={title || "Salin"}
+      className="shrink-0 p-1 rounded-md text-slate-500 hover:text-white hover:bg-slate-800 transition-colors"
+    >
+      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+    </button>
+  );
+}
+
 function InfoCard({
   label,
   children,
@@ -108,8 +143,8 @@ export default function TransactionsPage() {
   const [providerFilter, setProviderFilter] = useState("");
   const [gameFilter, setGameFilter] = useState("");
   const [nominalFilter, setNominalFilter] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [startDate, setStartDate] = useState(todayLocal);
+  const [endDate, setEndDate] = useState(todayLocal);
 
   // Response Provider Modal State
   const [responseModal, setResponseModal] = useState<{
@@ -657,8 +692,8 @@ const providerStatusClass = (status?: string) => {
               setGameFilter("");
               setNominalFilter("");
               setProviderStatusFilter("");
-              setStartDate("");
-              setEndDate("");
+              setStartDate(todayLocal());
+              setEndDate(todayLocal());
               setSearch("");
               setPage(1);
             }}
@@ -766,113 +801,118 @@ const providerStatusClass = (status?: string) => {
                 <th className="py-3.5 pl-5 pr-2 w-8">
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={selectableTxs.length === 0} className="accent-indigo-500" title="Pilih semua yang berstatus processing di halaman ini" />
                 </th>
-                <th className="py-3.5 px-4 text-center">INVOICE & WAKTU</th>
-                <th className="py-3.5 px-4 text-center">NOMINAL & GAME</th>
-                <th className="py-3.5 px-4 text-center">TUJUAN</th>
+                <th className="py-3.5 px-4 text-left">ORDER ID & WAKTU</th>
+                <th className="py-3.5 px-4 text-left">NOMINAL & GAME</th>
+                <th className="py-3.5 px-4 text-left">TUJUAN</th>
                 <th className="py-3.5 px-4 text-center">HARGA</th>
-                <th className="py-3.5 px-3 text-center">SPEED</th>
+                <th className="py-3.5 px-3 text-left">SPEED</th>
                 <th className="py-3.5 px-4 text-center">STATUS</th>
-                <th className="py-3.5 px-4 text-center min-w-[150px]">ORDER ID</th>
+                <th className="py-3.5 px-4 text-left min-w-[150px]">INVOICE</th>
                 <th className="py-3.5 px-4 text-center">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
               {transactions && transactions.length > 0 ? (
-                transactions.map((tx: any) => (
-                  <tr key={tx.id} className="hover:bg-slate-800/20 transition-colors">
-                    <td className="py-3.5 pl-5 pr-2">
-                      <input type="checkbox" checked={selectedIds.includes(tx.id)} onChange={() => toggleOne(tx.id)} disabled={tx.status !== "processing"} className="accent-indigo-500 disabled:opacity-30" />
-                    </td>
-                    <td className="py-3.5 px-4 max-w-[220px]">
-                      <div className="space-y-1">
-                        <a
-                          href={`${PUBLIC_CLIENT_URL}/invoice/${tx.invoice_number}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group"
-                          title="Buka halaman invoice publik"
-                        >
-                          <span className="truncate">{tx.invoice_number}</span>
-                          <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </a>
-                        <span className="text-[10px] text-slate-500 block">
-                          {new Date(tx.created_at).toLocaleString("id-ID")}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-center max-w-[220px]">
-                      <div>
-                        <span className="text-slate-300 block truncate">{tx.nominal?.name || "-"}</span>
-                        <span className="font-semibold text-white block truncate">{tx.game?.name || "-"}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-center font-mono max-w-[220px]">
-                      <span className="text-slate-200 block truncate">
-                        {tx.customer_id}
-                        {tx.server_id ? ` (${tx.server_id})` : ""}
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        {tx.user?.name || tx.user?.username || tx.user?.email || "Guest"}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-center font-semibold text-slate-100 whitespace-nowrap">
-                      {formatRupiah(tx.total_amount)}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-semibold text-slate-100 whitespace-nowrap">
-                      {calculateSpeed(tx)}
-                    </td>  
-                    <td className="py-3.5 px-4 text-center">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold ${providerStatusClass(tx.provider_status)}`}
-                        title={tx.provider_status || "Belum ada status provider"}
-                      >
-                        {providerStatusLabel(tx.provider_status).toUpperCase()}
-                      </span>
-                    </td>
+                transactions.map((tx: any) => {
+                  const orderId = tx.provider_order_id && tx.provider_order_id !== "-" ? tx.provider_order_id : "";
+                  return (
+                    <tr key={tx.id} className="hover:bg-slate-800/20 transition-colors">
+                      <td className="py-3.5 pl-5 pr-2">
+                        <input type="checkbox" checked={selectedIds.includes(tx.id)} onChange={() => toggleOne(tx.id)} disabled={tx.status !== "processing"} className="accent-indigo-500 disabled:opacity-30" />
+                      </td>
 
-
-                    {/* Order ID + Provider */}
-                    <td className="py-3.5 px-4 text-center max-w-[220px]">
-                      <div className="space-y-1">
-                        <button
-                          type="button"
-                          onClick={() => setResponseModal({ isOpen: true, tx, copied: false })}
-                          className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group max-w-[200px] text-left"
-                          title="Klik untuk melihat Request & Response Provider"
-                        >
-                          <span className="truncate">
-                            {tx.provider_order_id && tx.provider_order_id !== "-" ? tx.provider_order_id : "Lihat Response"}
+                      {/* Order ID & Waktu */}
+                      <td className="py-3.5 px-4 text-left max-w-[240px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1">
+                            <CopyButton text={orderId} title="Salin Order ID" />
+                            <span className="font-mono font-bold text-slate-200 truncate" title={orderId}>
+                              {orderId || "-"}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-slate-500 block">
+                            {new Date(tx.created_at).toLocaleString("id-ID")}
                           </span>
-                          <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </button>
-                        <span className="text-[10px] text-slate-500 block">{getProviderName(tx)}</span>
-                      </div>
-                    </td>
+                        </div>
+                      </td>
 
-                    <td className="py-3.5 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={() => setSelectedTx(tx)}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-                          title="Lihat Detail"
+                      <td className="py-3.5 px-4 text-left max-w-[220px]">
+                        <div>
+                          <span className="text-slate-300 block truncate">{tx.nominal?.name || "-"}</span>
+                          <span className="font-semibold text-white block truncate">{tx.game?.name || "-"}</span>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-left font-mono max-w-[220px]">
+                        <span className="text-slate-200 block truncate">
+                          {tx.customer_id}
+                          {tx.server_id ? ` (${tx.server_id})` : ""}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {tx.user?.name || tx.user?.username || tx.user?.email || "Guest"}
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-center font-semibold text-slate-100 whitespace-nowrap">
+                        {formatRupiah(tx.total_amount)}
+                      </td>
+
+                      <td className="py-3.5 px-3 text-left font-semibold text-slate-100 whitespace-nowrap">
+                        {calculateSpeed(tx)}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold ${providerStatusClass(tx.provider_status)}`}
+                          title={tx.provider_status || "Belum ada status provider"}
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        {/* Tombol 1: Cek Status Provider (Hanya Get Status, Tidak Memotong Saldo) */}
-                      {canCheckStatus(tx) && (
-                        <button
-                          onClick={() => handleCheckStatus(tx)}
-                          disabled={checkingStatusTxId === tx.id}
-                          className="p-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 transition-colors disabled:opacity-50"
-                          title="Cek Status ke Provider (Get Status saja, TIDAK memotong saldo)"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${checkingStatusTxId === tx.id ? "animate-spin" : ""}`} />
-                        </button>
-                      )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {providerStatusLabel(tx.provider_status).toUpperCase()}
+                        </span>
+                      </td>
+
+                      {/* Invoice + Provider (klik = modal Request & Response) */}
+                      <td className="py-3.5 px-4 text-left max-w-[240px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1">
+                            <CopyButton text={tx.invoice_number} title="Salin Invoice" />
+                            <button
+                              type="button"
+                              onClick={() => setResponseModal({ isOpen: true, tx, copied: false })}
+                              className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group max-w-[200px] text-left"
+                              title="Klik untuk melihat Request & Response Provider"
+                            >
+                              <span className="truncate">{tx.invoice_number}</span>
+                              <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </button>
+                          </div>
+                          <span className="text-[10px] text-slate-500 block">{getProviderName(tx)}</span>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            onClick={() => setSelectedTx(tx)}
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                            title="Lihat Detail"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          {canCheckStatus(tx) && (
+                            <button
+                              onClick={() => handleCheckStatus(tx)}
+                              disabled={checkingStatusTxId === tx.id}
+                              className="p-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 transition-colors disabled:opacity-50"
+                              title="Cek Status ke Provider (Get Status saja, TIDAK memotong saldo)"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${checkingStatusTxId === tx.id ? "animate-spin" : ""}`} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-500">
@@ -1175,6 +1215,19 @@ const providerStatusClass = (status?: string) => {
                         <p className="text-xs text-slate-400 truncate">
                           Bayar: {selectedTx.payment_method || "-"}
                         </p>
+                      </InfoCard>
+                    </div>
+                  </section>
+
+                  {/* Waktu */}
+                  <section className="space-y-2">
+                    <h4 className="text-xs font-semibold text-slate-300">Waktu</h4>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <InfoCard label="Dibuat Pada">
+                        <p className="text-xs font-mono text-slate-200">{fmtDateTime(selectedTx.created_at)}</p>
+                      </InfoCard>
+                      <InfoCard label="Dikirim Pada">
+                        <p className="text-xs font-mono text-slate-200">{fmtDateTime(selectedTx.completed_at)}</p>
                       </InfoCard>
                     </div>
                   </section>
