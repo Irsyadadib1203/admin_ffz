@@ -24,6 +24,13 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  CurrencyEntry,
+  convertToIDR,
+  formatNativeAmount,
+  formatRupiah,
+  resolveProviderCurrency,
+} from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
@@ -35,7 +42,11 @@ type ProviderItem = {
   is_active: boolean;
   api_key_configured: boolean;
   balance?: number;
+  currency_code?: string;
   balance_unit?: string;
+  balance_symbol?: string;
+  rate_to_idr?: number;
+  balance_idr?: number;
   balance_checked_at?: string | null;
 };
 
@@ -147,8 +158,6 @@ type KiosgamerStatus = {
   last_checked_at?: string | null;
   last_recovered_at?: string | null;
 };
-const isForeignUnit = (p: ProviderItem) =>
-  ["SHELL", "UCOIN"].includes(p.balance_unit?.toUpperCase() ?? "");
 export default function ProvidersPage() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [isRefreshingAll, setIsRefreshingAll] = useState(false);
@@ -162,19 +171,20 @@ export default function ProvidersPage() {
       onSuccess: () => setLastRefreshedAt(new Date()),
     }
   );
+  const { data: currencies } = useSWR<CurrencyEntry[]>("/admin/currencies", fetcher);
   const sortedProviders = useMemo(() => {
     if (!providers) return [];
-    const isShell = (p: ProviderItem) => p.balance_unit?.toUpperCase() === "SHELL";
     return [...providers].sort((a, b) => {
-      // Provider ber-satuan Shell (Kiosgamer) tidak sebanding dengan Rupiah,
-      // jadi ditaruh paling bawah dan diurutkan di antara sesamanya.
-      const unitDiff = Number(isShell(a)) - Number(isShell(b));
-      if (unitDiff !== 0) return unitDiff;
-      const diff = (b.balance ?? 0) - (a.balance ?? 0);
-      if (diff !== 0) return diff;
+      const ca = resolveProviderCurrency(a, currencies);
+      const cb = resolveProviderCurrency(b, currencies);
+      const foreignDiff = Number(ca.code !== "IDR") - Number(cb.code !== "IDR");
+      if (foreignDiff !== 0) return foreignDiff;
+      const aIDR = convertToIDR(a.balance ?? 0, ca.rate_to_idr);
+      const bIDR = convertToIDR(b.balance ?? 0, cb.rate_to_idr);
+      if (bIDR !== aIDR) return bIDR - aIDR;
       return a.name.localeCompare(b.name);
     });
-  }, [providers]);
+  }, [providers, currencies]);
   const { data: refData, mutate: mutateReference } = useSWR<Reference>(
     "/admin/settings/transaction-reference",
     fetcher
@@ -190,6 +200,8 @@ export default function ProvidersPage() {
   // Common Form States
   const [name, setName] = useState("");
   const [baseURL, setBaseURL] = useState("");
+  const [providerCurrencyCode, setProviderCurrencyCode] = useState("");
+  const [savingCurrency, setSavingCurrency] = useState(false);
   const [apiKey, setAPIKey] = useState("");
   const [isActive, setIsActive] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -274,19 +286,9 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
     if (refData) setReference(refData);
   }, [refData]);
 
-  const formatRupiah = (val?: number) => {
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(val || 0);
-  };
-
-  const formatBalance = (val?: number, unit?: string) => {
-    if (unit?.toUpperCase() === "SHELL") {
-      return `${(val || 0).toLocaleString("id-ID")} Shell`;
-    }
-    return formatRupiah(val);
+  const formatBalance = (item: ProviderItem) => {
+    const info = resolveProviderCurrency(item, currencies);
+    return formatNativeAmount(item.balance, info);
   };
 
   const formatDate = (dateStr?: string | null) => {
@@ -376,6 +378,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
     setIdvSecretToken("");
     setName(item.name);
     setBaseURL(item.base_url);
+    setProviderCurrencyCode(item.currency_code || "");
     setIsActive(item.is_active);
 
     const code = item.code.toUpperCase();
@@ -1011,11 +1014,22 @@ const saveKiosgamer = async () => {
                     />
                   </button>
                 </div>
-                <div className="flex items-baseline justify-between">
-                  <span className="text-lg font-black text-emerald-400">
-                    {formatBalance(item.balance, item.balance_unit)}
-                  </span>
-                  <span className="text-[10px] text-slate-500">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div>
+                    <span className="text-lg font-black text-emerald-400 block">
+                      {formatBalance(item)}
+                    </span>
+                    {(() => {
+                      const info = resolveProviderCurrency(item, currencies);
+                      if (info.code === "IDR") return null;
+                      return (
+                        <span className="text-[11px] font-mono text-amber-300/90 block">
+                          ≈ {formatRupiah(convertToIDR(item.balance ?? 0, info.rate_to_idr))} (kurs {info.rate_to_idr})
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <span className="text-[10px] text-slate-500 shrink-0">
                     {item.balance_checked_at ? formatDate(item.balance_checked_at) : "Belum dicek"}
                   </span>
                 </div>
@@ -1074,6 +1088,58 @@ const saveKiosgamer = async () => {
                 <span>{notice}</span>
               </div>
             )}
+
+            {/* Dynamic Provider Currency Selector (applies to any provider) */}
+            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-amber-300">Mata Uang &amp; Kurs Provider</span>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  Aktif: {resolveProviderCurrency({ ...selected, currency_code: providerCurrencyCode || selected.currency_code }, currencies).code}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={providerCurrencyCode}
+                  onChange={(e) => setProviderCurrencyCode(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="">Otomatis (Cocokkan dari menu Mata Uang / Default IDR)</option>
+                  <option value="IDR">IDR - Rupiah (Kurs 1)</option>
+                  {(currencies || [])
+                    .filter((c) => c.is_active !== false)
+                    .map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} - {c.name || c.code} (1 {c.code} = Rp {c.rate_to_idr})
+                      </option>
+                    ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={savingCurrency}
+                  onClick={async () => {
+                    setSavingCurrency(true);
+                    setNotice("");
+                    try {
+                      await api.put(`/admin/providers/${selected.id}`, {
+                        currency_code: providerCurrencyCode,
+                      });
+                      await mutate();
+                      setSelected((prev) =>
+                        prev ? { ...prev, currency_code: providerCurrencyCode } : prev
+                      );
+                      setNotice("Mata uang provider berhasil disimpan.");
+                    } catch (err: any) {
+                      setNotice(err.response?.data?.message || "Gagal menyimpan mata uang provider.");
+                    } finally {
+                      setSavingCurrency(false);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs disabled:opacity-50 shrink-0"
+                >
+                  {savingCurrency ? "Menyimpan..." : "Simpan Kurs"}
+                </button>
+              </div>
+            </div>
 
             {/* DIGIFLAZZ MODAL CONTENT */}
             {selected.code.toUpperCase() === "DIGIFLAZZ" && (

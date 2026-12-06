@@ -4,18 +4,24 @@ import { useMemo, useState } from "react";
 import useSWR from "swr";
 import { RefreshCw, Trophy } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  CurrencyEntry,
+  ResolvedCurrency,
+  convertToIDR,
+  formatNativeAmount,
+  formatRupiah,
+  resolveProviderCurrency,
+} from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 const paginatedFetcher = (url: string) => api.get(url).then((res) => res.data);
 
-type Cell = { price: number; sku: string } | null;
-
-const formatRupiah = (val: number) =>
-  new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(val || 0);
+type Cell = {
+  price: number;
+  nativePrice: number;
+  sku: string;
+  currency: ResolvedCurrency;
+} | null;
 
 export default function PriceComparePage() {
   const [selectedGame, setSelectedGame] = useState<string>("");
@@ -31,6 +37,7 @@ export default function PriceComparePage() {
     [games]
   );
   const { data: providers } = useSWR("/admin/providers", fetcher);
+  const { data: currencies } = useSWR<CurrencyEntry[]>("/admin/currencies", fetcher);
   const {
     data: resData,
     mutate,
@@ -59,16 +66,22 @@ export default function PriceComparePage() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [nominals]);
 
-  // Harga + SKU satu nominal untuk satu provider
-  const getCell = (item: any, providerId: number): Cell => {
+  // Harga + SKU satu nominal untuk satu provider (dikonversi ke IDR sesuai kurs)
+  const getCell = (item: any, provider: any): Cell => {
+    const providerId = provider.id;
+    const currency = resolveProviderCurrency(provider, currencies);
     const pp = (item.provider_products || []).find((p: any) => p.provider_id === providerId);
     if (pp && pp.cost_price != null && Number(pp.cost_price) > 0) {
-      return { price: Number(pp.cost_price), sku: pp.product_code || "" };
+      const nativePrice = Number(pp.cost_price);
+      const idrPrice = convertToIDR(nativePrice, currency.rate_to_idr);
+      return { price: idrPrice, nativePrice, sku: pp.product_code || "", currency };
     }
     // Data lama: belum ada provider_products, pakai harga modal provider aktif
     const activeId = item.provider_id || item.provider?.id || 0;
     if (!pp && activeId === providerId && Number(item.base_price) > 0) {
-      return { price: Number(item.base_price), sku: item.provider_product_code || "" };
+      const nativePrice = Number(item.base_price);
+      const idrPrice = convertToIDR(nativePrice, currency.rate_to_idr);
+      return { price: idrPrice, nativePrice, sku: item.provider_product_code || "", currency };
     }
     return null;
   };
@@ -132,7 +145,7 @@ export default function PriceComparePage() {
       ) : (
         groups.map((group) => {
           const itemsMeta = group.items.map((item) => {
-            const cells = providerList.map((p) => ({ p, cell: getCell(item, p.id) }));
+            const cells = providerList.map((p) => ({ p, cell: getCell(item, p) }));
             const candidates = cells.filter((c) => c.cell && isProviderUsable(c.p));
             const cheapest = candidates.length
               ? Math.min(...candidates.map((c) => c.cell!.price))
@@ -197,7 +210,7 @@ export default function PriceComparePage() {
 
                           {/* Kolom per Nominal */}
                           {itemsMeta.map(({ item, cheapest, activeId }) => {
-                            const cell = getCell(item, p.id);
+                            const cell = getCell(item, p);
                             const isCheapest =
                               !!cell && isUsable && cheapest !== null && cell.price === cheapest;
                             const isActive = p.id === activeId;
@@ -225,6 +238,11 @@ export default function PriceComparePage() {
                                         </span>
                                       )}
                                     </div>
+                                    {cell.currency.code !== "IDR" && (
+                                      <span className="text-[10px] text-amber-300/80 font-mono block">
+                                        {formatNativeAmount(cell.nativePrice, cell.currency)} × {cell.currency.rate_to_idr}
+                                      </span>
+                                    )}
                                     {cell.sku && (
                                       <span
                                         className="font-mono text-[10px] text-slate-500 block truncate max-w-[130px]"

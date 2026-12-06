@@ -21,8 +21,15 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  Clock,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  CurrencyEntry,
+  convertToIDR,
+  formatNativeAmount,
+  resolveProviderCurrency,
+} from "@/lib/currency";
 import ConfirmModal from "@/components/ConfirmModal";
 import Pagination from "@/components/Pagination";
 
@@ -57,6 +64,25 @@ const buildEdits = (item: any): Record<number, PPEdit> => {
     edits[activeId] = { ...(edits[activeId] || EMPTY_PP), product_code: item.provider_product_code };
   }
   return edits;
+};
+
+const parseClockMinutes = (hhmm?: string): number | null => {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm.trim())) return null;
+  const [h, m] = hhmm.trim().split(":").map(Number);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+};
+
+const isNominalInCutoff = (item: any): boolean => {
+  if (!item?.cutoff_enabled) return false;
+  const start = parseClockMinutes(item.cutoff_start);
+  const end = parseClockMinutes(item.cutoff_end);
+  if (start === null || end === null || start === end) return false;
+  const now = new Date();
+  const wibMs = now.getTime() + 7 * 60 * 60 * 1000;
+  const wib = new Date(wibMs);
+  const cur = wib.getUTCHours() * 60 + wib.getUTCMinutes();
+  return start < end ? cur >= start && cur < end : cur >= start || cur < end;
 };
 
 export default function NominalsPage() {
@@ -162,6 +188,7 @@ export default function NominalsPage() {
       )
     : [];
   const { data: providers } = useSWR("/admin/providers", fetcher);
+  const { data: currencies } = useSWR<CurrencyEntry[]>("/admin/currencies", fetcher);
   const {
     data: resData,
     mutate,
@@ -184,12 +211,42 @@ export default function NominalsPage() {
     kiosgamer_product_code: "",
     seller_product_code: "",
     is_active: true,
+    cutoff_enabled: false,
+    cutoff_start: "",
+    cutoff_end: "",
   });
   const originalProviderId: number = editingNominal
     ? editingNominal.provider_id || editingNominal.provider?.id || 0
     : 0;
   const isProviderChanged =
     !!editingNominal && originalProviderId !== 0 && formData.provider_id !== originalProviderId;
+
+  const getNominalPriceInfo = (item: any) => {
+    const activeId = item?.provider_id || item?.provider?.id || 0;
+    const prov =
+      providers?.find((p: any) => p.id === activeId) || item?.provider || null;
+    const info = resolveProviderCurrency(prov, currencies);
+    const activePP = Array.isArray(item?.provider_products)
+      ? item.provider_products.find((pp: any) => pp.provider_id === activeId)
+      : null;
+
+    if (info.code !== "IDR") {
+      const nativeCost =
+        activePP?.cost_price != null && Number(activePP.cost_price) > 0
+          ? Number(activePP.cost_price)
+          : Number(item?.base_price || 0);
+      return {
+        idr: convertToIDR(nativeCost, info.rate_to_idr),
+        nativeCost,
+        info,
+      };
+    }
+    return {
+      idr: Number(item?.base_price || 0),
+      nativeCost: Number(item?.base_price || 0),
+      info,
+    };
+  };
 
   const formatRupiah = (val: number) => {
     return new Intl.NumberFormat("id-ID", {
@@ -211,6 +268,9 @@ export default function NominalsPage() {
       kiosgamer_product_code: "",
       seller_product_code: "",
       is_active: true,
+      cutoff_enabled: false,
+      cutoff_start: "",
+      cutoff_end: "",
     });
     setProviderProductEdits({});
     setInitialPP({});
@@ -230,6 +290,9 @@ export default function NominalsPage() {
       kiosgamer_product_code: item.kiosgamer_product_code || "",
       seller_product_code: item.seller_product_code || item.provider_product_code,
       is_active: item.is_active,
+      cutoff_enabled: Boolean(item.cutoff_enabled),
+      cutoff_start: item.cutoff_start || "",
+      cutoff_end: item.cutoff_end || "",
     });
 
     // Inisialisasi edits dari provider_products yang ada (data existing dari DB)
@@ -249,6 +312,16 @@ export default function NominalsPage() {
       if (!(providerProductEdits[id]?.product_code || "").trim()) {
         const name = providers?.find((p: any) => p.id === id)?.name ?? `#${id}`;
         return `Provider ${name}: isi SKU dulu sebelum mengubah harga modal / auto-sync.`;
+      }
+    }
+    if (formData.cutoff_enabled) {
+      const s = parseClockMinutes(formData.cutoff_start);
+      const e = parseClockMinutes(formData.cutoff_end);
+      if (s === null || e === null) {
+        return "Jam mulai dan jam selesai cut-off wajib diisi dengan format HH:MM.";
+      }
+      if (s === e) {
+        return "Jam mulai dan jam selesai cut-off tidak boleh sama.";
       }
     }
     return null;
@@ -361,9 +434,13 @@ export default function NominalsPage() {
         if (isCreating) return;
         setIsCreating(true);
 
-        // Harga modal provider aktif (kalau diisi) jadi modal dasar
+        // Harga modal provider aktif (kalau diisi) dikonversi ke IDR jadi modal dasar
         const activeCost = parseFloat(providerProductEdits[formData.provider_id]?.cost_price || "");
-        const data = activeCost > 0 ? { ...formData, base_price: activeCost } : formData;
+        const activeProv = providers?.find((p: any) => p.id === formData.provider_id);
+        const activeInfo = resolveProviderCurrency(activeProv, currencies);
+        const data = activeCost > 0
+          ? { ...formData, base_price: convertToIDR(activeCost, activeInfo.rate_to_idr) }
+          : formData;
 
         const res = await api.post("/admin/nominals", buildNominalPayload(data));
         const newId = res.data?.data?.id;
@@ -785,18 +862,45 @@ export default function NominalsPage() {
                         })()}
                       </td>
                       <td className="py-3.5 px-3 font-semibold text-emerald-400">
-                        {formatRupiah(item.base_price)}
+                        {(() => {
+                          const pInfo = getNominalPriceInfo(item);
+                          return (
+                            <div>
+                              <span className="block">{formatRupiah(pInfo.idr)}</span>
+                              {pInfo.info.code !== "IDR" && pInfo.nativeCost > 0 && (
+                                <span className="text-[10px] font-normal font-mono text-amber-300/80 block">
+                                  {formatNativeAmount(pInfo.nativeCost, pInfo.info)} × {pInfo.info.rate_to_idr}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3.5 px-3">
-                        {item.is_active ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
-                            <Check className="w-3.5 h-3.5" /> Aktif
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-slate-500 font-medium">
-                            <X className="w-3.5 h-3.5" /> Nonaktif
-                          </span>
-                        )}
+                        <div className="space-y-1">
+                          {item.is_active ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                              <Check className="w-3.5 h-3.5" /> Aktif
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-slate-500 font-medium">
+                              <X className="w-3.5 h-3.5" /> Nonaktif
+                            </span>
+                          )}
+                          {item.cutoff_enabled && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border block w-fit ${
+                                isNominalInCutoff(item)
+                                  ? "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                                  : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                              }`}
+                              title={`Jadwal Cut-Off: ${item.cutoff_start} - ${item.cutoff_end} WIB`}
+                            >
+                              <Clock className="w-2.5 h-2.5" />
+                              {isNominalInCutoff(item) ? "Cut-Off Aktif" : "Cut-Off"} ({item.cutoff_start}–{item.cutoff_end})
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
@@ -1101,19 +1205,39 @@ export default function NominalsPage() {
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] text-slate-400 mb-1">Harga Modal (Rp)</label>
-                              <input
-                                type="number"
-                                placeholder="Harga beli dari provider"
-                                value={ppEdit.cost_price}
-                                onChange={(e) =>
-                                  setProviderProductEdits((prev) => ({
-                                    ...prev,
-                                    [prov.id]: { ...(prev[prov.id] || EMPTY_PP), cost_price: e.target.value },
-                                  }))
-                                }
-                                className="w-full bg-slate-900 border border-slate-700 rounded-lg py-1.5 px-2.5 text-emerald-300 focus:outline-none focus:border-emerald-500 font-mono text-xs"
-                              />
+                              {(() => {
+                                const provCurrency = resolveProviderCurrency(prov, currencies);
+                                const parsedCost = parseFloat(ppEdit.cost_price || "");
+                                const convertedIDR =
+                                  !Number.isNaN(parsedCost) && parsedCost > 0
+                                    ? convertToIDR(parsedCost, provCurrency.rate_to_idr)
+                                    : 0;
+                                return (
+                                  <>
+                                    <label className="block text-[10px] text-slate-400 mb-1">
+                                      Harga Modal ({provCurrency.code})
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="any"
+                                      placeholder={`Harga beli (${provCurrency.code})`}
+                                      value={ppEdit.cost_price}
+                                      onChange={(e) =>
+                                        setProviderProductEdits((prev) => ({
+                                          ...prev,
+                                          [prov.id]: { ...(prev[prov.id] || EMPTY_PP), cost_price: e.target.value },
+                                        }))
+                                      }
+                                      className="w-full bg-slate-900 border border-slate-700 rounded-lg py-1.5 px-2.5 text-emerald-300 focus:outline-none focus:border-emerald-500 font-mono text-xs"
+                                    />
+                                    {provCurrency.code !== "IDR" && convertedIDR > 0 && (
+                                      <p className="text-[10px] text-amber-300/90 font-mono mt-1">
+                                        ≈ {formatRupiah(convertedIDR)} (kurs {provCurrency.rate_to_idr})
+                                      </p>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
 
@@ -1134,9 +1258,31 @@ export default function NominalsPage() {
                   <div>
                     <label className="block text-slate-400 mb-1">Harga Modal Dasar (Rp)</label>
                     {editingNominal ? (
-                      <div className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-3 font-bold text-slate-300 cursor-not-allowed">
-                        {formatRupiah(formData.base_price)}
-                      </div>
+                      (() => {
+                        const activeProv =
+                          providers?.find((p: any) => p.id === formData.provider_id) ||
+                          editingNominal.provider;
+                        const activeInfo = resolveProviderCurrency(activeProv, currencies);
+                        const ppCost = parseFloat(
+                          providerProductEdits[formData.provider_id]?.cost_price || ""
+                        );
+                        const displayIDR =
+                          activeInfo.code !== "IDR" && ppCost > 0
+                            ? convertToIDR(ppCost, activeInfo.rate_to_idr)
+                            : activeInfo.code !== "IDR"
+                            ? getNominalPriceInfo(editingNominal).idr
+                            : formData.base_price;
+                        return (
+                          <div className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-3 font-bold text-slate-300 cursor-not-allowed">
+                            {formatRupiah(displayIDR)}
+                            {activeInfo.code !== "IDR" && ppCost > 0 && (
+                              <span className="ml-2 text-[11px] font-normal text-amber-300 font-mono">
+                                ({formatNativeAmount(ppCost, activeInfo)} × {activeInfo.rate_to_idr})
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()
                     ) : (
                       <input
                         type="number"
@@ -1170,6 +1316,72 @@ export default function NominalsPage() {
                   </label>
                 </div>
 
+                {/* Cut-Off Nominal */}
+                <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h4 className="font-semibold text-amber-300 flex items-center gap-1.5">
+                        <Clock className="w-4 h-4" />
+                        Jadwal Cut-Off Nominal (WIB)
+                      </h4>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        Saat aktif dan berada di rentang jam cut-off, order Web &amp; H2H otomatis ditolak serta status pricelist H2H menjadi nonaktif.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={formData.cutoff_enabled}
+                      onClick={() =>
+                        setFormData({ ...formData, cutoff_enabled: !formData.cutoff_enabled })
+                      }
+                      className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${
+                        formData.cutoff_enabled ? "bg-amber-500" : "bg-slate-700"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                          formData.cutoff_enabled ? "translate-x-5" : ""
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Jam Mulai Cut-Off (WIB)
+                      </label>
+                      <input
+                        type="time"
+                        value={formData.cutoff_start}
+                        onChange={(e) =>
+                          setFormData({ ...formData, cutoff_start: e.target.value })
+                        }
+                        disabled={!formData.cutoff_enabled}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg py-1.5 px-3 text-slate-100 focus:outline-none focus:border-amber-500 disabled:opacity-50 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Jam Selesai Cut-Off (WIB)
+                      </label>
+                      <input
+                        type="time"
+                        value={formData.cutoff_end}
+                        onChange={(e) =>
+                          setFormData({ ...formData, cutoff_end: e.target.value })
+                        }
+                        disabled={!formData.cutoff_enabled}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg py-1.5 px-3 text-slate-100 focus:outline-none focus:border-amber-500 disabled:opacity-50 font-mono"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    Mendukung jadwal lintas tengah malam (misal: 23:45 sampai 00:15 WIB).
+                  </p>
+                </div>
+
                 <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
                   <button
                     type="button"
@@ -1201,7 +1413,7 @@ export default function NominalsPage() {
             <select value={bulkSkuProviderId} onChange={(event) => prepareBulkSku(Number(event.target.value))} className="mb-4 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 outline-none focus:border-indigo-500">
               {providers?.map((provider: any) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
             </select>
-            <div className="max-h-[50vh] overflow-auto rounded-xl border border-slate-800"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-slate-950 text-slate-400"><tr><th className="p-3">Nominal</th><th className="p-3">SKU Provider</th><th className="p-3">Harga Modal</th></tr></thead><tbody className="divide-y divide-slate-800">{selectedNominals.map((item: any) => { const edit = bulkSkuEdits[item.id] || { product_code: "", cost_price: "" }; return <tr key={item.id}><td className="p-3"><span className="block font-semibold text-slate-200">{item.name}</span><span className="text-[10px] text-slate-500">{item.game?.name}</span></td><td className="p-3"><input value={edit.product_code} onChange={(event) => setBulkSkuEdits((prev) => ({ ...prev, [item.id]: { ...edit, product_code: event.target.value } }))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-xs text-slate-200" placeholder="SKU" /></td><td className="p-3"><input type="number" min="0" value={edit.cost_price} onChange={(event) => setBulkSkuEdits((prev) => ({ ...prev, [item.id]: { ...edit, cost_price: event.target.value } }))} className="w-32 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200" placeholder="Harga" /></td></tr>; })}</tbody></table></div>
+            <div className="max-h-[50vh] overflow-auto rounded-xl border border-slate-800"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-slate-950 text-slate-400"><tr><th className="p-3">Nominal</th><th className="p-3">SKU Provider</th><th className="p-3">Harga Modal ({resolveProviderCurrency(providers?.find((p: any) => p.id === bulkSkuProviderId), currencies).code})</th></tr></thead><tbody className="divide-y divide-slate-800">{selectedNominals.map((item: any) => { const edit = bulkSkuEdits[item.id] || { product_code: "", cost_price: "" }; const bulkCurrency = resolveProviderCurrency(providers?.find((p: any) => p.id === bulkSkuProviderId), currencies); const bulkCostNum = parseFloat(edit.cost_price || ""); return <tr key={item.id}><td className="p-3"><span className="block font-semibold text-slate-200">{item.name}</span><span className="text-[10px] text-slate-500">{item.game?.name}</span></td><td className="p-3"><input value={edit.product_code} onChange={(event) => setBulkSkuEdits((prev) => ({ ...prev, [item.id]: { ...edit, product_code: event.target.value } }))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono text-xs text-slate-200" placeholder="SKU" /></td><td className="p-3"><input type="number" min="0" step="any" value={edit.cost_price} onChange={(event) => setBulkSkuEdits((prev) => ({ ...prev, [item.id]: { ...edit, cost_price: event.target.value } }))} className="w-32 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 font-mono" placeholder="Harga" />{bulkCurrency.code !== "IDR" && bulkCostNum > 0 && <span className="block text-[10px] text-amber-300/90 font-mono mt-1">≈ {formatRupiah(convertToIDR(bulkCostNum, bulkCurrency.rate_to_idr))}</span>}</td></tr>; })}</tbody></table></div>
             <div className="mt-4 flex justify-end gap-2"><button disabled={isSavingBulkSku} onClick={() => setIsBulkSkuOpen(false)} className="rounded-xl bg-slate-800 px-4 py-2 text-xs text-slate-300">Batal</button><button disabled={isSavingBulkSku || !bulkSkuProviderId} onClick={saveBulkSku} className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{isSavingBulkSku ? "Menyimpan..." : "Simpan Semua"}</button></div>
           </div>
         </div>, document.body

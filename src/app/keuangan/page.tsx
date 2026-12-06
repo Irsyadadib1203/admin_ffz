@@ -9,6 +9,13 @@ import {
   CheckCircle2, ExternalLink, Zap, Bot, User,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  CurrencyEntry,
+  convertToIDR,
+  formatNativeAmount,
+  formatRupiah,
+  resolveProviderCurrency,
+} from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
@@ -19,8 +26,12 @@ type ProviderBreakdown = {
   is_active: boolean;
   balance: number;
   balance_unit: string;
+  balance_symbol?: string;
+  rate_to_idr?: number;
+  balance_idr?: number;
   balance_checked_at: string | null;
   total_spent: number;
+  total_spent_idr?: number;
   total_transactions: number;
   success_transactions: number;
   failed_transactions: number;
@@ -38,6 +49,9 @@ type TransactionItem = {
   nominal_id: number;
   provider_id: number;
   base_price: number;
+  native_base_price?: number;
+  currency_code?: string;
+  exchange_rate?: number;
   selling_price: number;
   total_amount: number;
   profit: number;
@@ -100,29 +114,37 @@ export default function KeuanganPage() {
       onSuccess: () => setLastRefreshedAt(new Date()),
     }
   );
-  const { data: currencies } = useSWR<{ code: string; rate_to_idr: number }[]>(
+  const { data: currencies } = useSWR<CurrencyEntry[]>(
   "/admin/currencies",
   fetcher
 );
 
-const rateFor = (unit?: string) => {
-  if (!unit || unit.toUpperCase() === "IDR") return 1;
-  return (
-    currencies?.find((c) => c.code.toUpperCase() === unit.toUpperCase())
-      ?.rate_to_idr ?? 1
+const currencyForProvider = (p: ProviderBreakdown) =>
+  resolveProviderCurrency(
+    {
+      code: p.provider_code,
+      balance_unit: p.balance_unit,
+      balance_symbol: p.balance_symbol,
+      rate_to_idr: p.rate_to_idr,
+    },
+    currencies
   );
-};
 
   const sortedProviders = useMemo(() => {
   if (!data?.providers) return [];
 
   const list = data.providers.map((p) => {
-    const rate = rateFor(p.balance_unit);
+    const info = currencyForProvider(p);
+    const rate = info.rate_to_idr;
+    const spentIDR = p.total_spent_idr != null ? p.total_spent_idr : convertToIDR(p.total_spent ?? 0, rate);
+    const balanceIDR = p.balance_idr != null ? p.balance_idr : convertToIDR(p.balance ?? 0, rate);
     return {
       ...p,
+      balance_unit: info.code,
+      balance_symbol: info.symbol,
       rate,
-      spent_idr: Math.round((p.total_spent ?? 0) * rate),
-      balance_idr: Math.round((p.balance ?? 0) * rate),
+      spent_idr: spentIDR,
+      balance_idr: balanceIDR,
     };
   });
 
@@ -145,6 +167,12 @@ const rateFor = (unit?: string) => {
 const totalSpentIdr = sortedProviders.reduce((s, p) => s + p.spent_idr, 0);
 const rateByProvider = (id: number) =>
   sortedProviders.find((p) => p.provider_id === id)?.rate ?? 1;
+const txSpentIDR = (tx: TransactionItem) => {
+  if (tx.currency_code && tx.currency_code.trim() !== "") {
+    return tx.base_price || 0;
+  }
+  return convertToIDR(tx.base_price || 0, rateByProvider(tx.provider_id));
+};
 // Isi dengan ID asli dari database
 const ALEX_USER_ID = 6;
 const JOSJIS_USER_ID = 8;
@@ -154,7 +182,7 @@ const spentByUser = (userId: number) => {
     (tx) => tx.status === "success" && tx.user_id === userId
   );
   const total = txs.reduce(
-    (s, tx) => s + Math.round((tx.base_price || 0) * rateByProvider(tx.provider_id)),
+    (s, tx) => s + txSpentIDR(tx),
     0
   );
   const displayName = txs[0]?.user?.name; // nama terbaru dari backend
@@ -166,33 +194,24 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
 
   const providerCategoryReport = useMemo(() => {
     if (!selectedProviderReport) return [];
-    const rate = rateFor(selectedProviderReport.balance_unit);
     const grouped = new Map<string, { name: string; total: number; count: number }>();
     (data?.transactions || [])
       .filter((tx) => tx.status === "success" && tx.provider_id === selectedProviderReport.provider_id)
       .forEach((tx) => {
         const name = tx.game?.name || `Game #${tx.game_id}`;
         const current = grouped.get(name) || { name, total: 0, count: 0 };
-        current.total += Math.round((tx.base_price || 0) * rate);
+        current.total += txSpentIDR(tx);
         current.count += 1;
         grouped.set(name, current);
       });
     return Array.from(grouped.values()).sort((a, b) => b.total - a.total);
-  }, [data?.transactions, selectedProviderReport, currencies]);
+  }, [data?.transactions, selectedProviderReport, currencies, sortedProviders]);
 
-  const formatRupiah = (val?: number) => {
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(val || 0);
-  };
-
-  const formatBalance = (val?: number, unit?: string) => {
-    if (unit?.toUpperCase() === "SHELL") {
-      return `${(val || 0).toLocaleString("id-ID")} Shell`;
-    }
-    return formatRupiah(val);
+  const formatBalance = (val?: number, unit?: string, symbol?: string) => {
+    const info = unit && unit.toUpperCase() !== "IDR"
+      ? { code: unit.toUpperCase(), symbol: symbol || unit, rate_to_idr: 1 }
+      : { code: "IDR", symbol: "Rp", rate_to_idr: 1 };
+    return formatNativeAmount(val, info);
   };
 
   const formatDate = (dateStr?: string | null) => {
@@ -608,7 +627,7 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
                     </div>
                     {provider.rate !== 1 && (
                       <p className="text-[10px] text-slate-500">
-                        {(provider.total_spent ?? 0).toLocaleString("id-ID")} {provider.balance_unit} × {provider.rate}
+                        {(provider.total_spent ?? 0).toLocaleString("id-ID", { maximumFractionDigits: 4 })} {provider.balance_symbol || provider.balance_unit} × {provider.rate}
                       </p>
                     )}
                     {/* Proportion bar */}
@@ -647,7 +666,7 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
                     </div>
                     {provider.rate !== 1 && (
                       <p className="text-[10px] text-slate-500">
-                        {formatBalance(provider.balance, provider.balance_unit)} × {provider.rate}
+                        {formatBalance(provider.balance, provider.balance_unit, provider.balance_symbol)} × {provider.rate}
                       </p>
                     )}
                   </div>

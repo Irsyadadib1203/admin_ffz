@@ -458,15 +458,19 @@ const providerStatusClass = (status?: string) => {
       customer_no: tx?.customer_id + (tx?.server_id ? `(${tx.server_id})` : ""),
       product_code: tx?.nominal?.provider_product_code || "-",
     };
-    if (!tx?.provider_callback_data) return { request: fallbackRequest, response: null };
+    if (!tx?.provider_callback_data) return { requestUrl: "", request: fallbackRequest, response: null };
     try {
       const parsed = parseDeep(tx.provider_callback_data);
-      if (parsed && typeof parsed === "object" && (parsed.request || parsed.response)) {
-        return { request: parsed.request || fallbackRequest, response: parsed.response || null };
+      if (parsed && typeof parsed === "object" && (parsed.request || parsed.response || parsed.request_url)) {
+        return {
+          requestUrl: typeof parsed.request_url === "string" ? parsed.request_url : "",
+          request: parsed.request || fallbackRequest,
+          response: parsed.response || null,
+        };
       }
-      return { request: fallbackRequest, response: parsed };
+      return { requestUrl: "", request: fallbackRequest, response: parsed };
     } catch {
-      return { request: fallbackRequest, response: tx.provider_callback_data };
+      return { requestUrl: "", request: fallbackRequest, response: tx.provider_callback_data };
     }
   };
 
@@ -490,6 +494,12 @@ const providerStatusClass = (status?: string) => {
   };
 
   const formatJSONRequest = (tx: any) => prettyJSON(providerExchange(tx).request);
+  const formatRequestURL = (tx: any) => providerExchange(tx).requestUrl || "";
+  const formatFullRequestCopy = (tx: any) => {
+    const url = formatRequestURL(tx);
+    const body = formatJSONRequest(tx);
+    return url ? `${url}\n\n${body}` : body;
+  };
 
   const [copiedKey, setCopiedKey] = useState<"" | "request" | "response">("");
   const copyBlock = async (key: "request" | "response", text: string) => {
@@ -1042,7 +1052,7 @@ const providerStatusClass = (status?: string) => {
                   Request Provider (credential/signature disensor):
                 </span>
                 <button
-                  onClick={() => copyBlock("request", formatJSONRequest(responseModal.tx))}
+                  onClick={() => copyBlock("request", formatFullRequestCopy(responseModal.tx))}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono transition-colors shadow-sm"
                 >
                   {copiedKey === "request" ? (
@@ -1060,6 +1070,21 @@ const providerStatusClass = (status?: string) => {
               </div>
 
               <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-950">
+                {(() => {
+                  const reqUrl = formatRequestURL(responseModal.tx);
+                  if (!reqUrl) return null;
+                  const spaceIdx = reqUrl.indexOf(" ");
+                  const method = spaceIdx > 0 ? reqUrl.slice(0, spaceIdx) : "REQ";
+                  const targetUrl = spaceIdx > 0 ? reqUrl.slice(spaceIdx + 1) : reqUrl;
+                  return (
+                    <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800/80 bg-slate-900/70 text-xs font-mono">
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-bold shrink-0">
+                        {method}
+                      </span>
+                      <span className="text-amber-300 break-all">{targetUrl}</span>
+                    </div>
+                  );
+                })()}
                 <pre className="p-4 text-xs font-mono text-sky-300 whitespace-pre-wrap break-all overflow-auto max-h-72 leading-relaxed selection:bg-indigo-500 selection:text-white">
                   {formatJSONRequest(responseModal.tx)}
                 </pre>

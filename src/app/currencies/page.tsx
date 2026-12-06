@@ -18,6 +18,7 @@ import {
   Check,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { convertToIDR, formatRate, formatRupiah } from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
@@ -36,6 +37,10 @@ interface CurrencyItem {
 export default function CurrenciesPage() {
   const { data: currencies, mutate, isLoading } = useSWR<CurrencyItem[]>(
     "/admin/currencies",
+    fetcher
+  );
+  const { data: providers } = useSWR<{ id: number; name: string; code: string }[]>(
+    "/admin/providers",
     fetcher
   );
 
@@ -71,23 +76,14 @@ export default function CurrenciesPage() {
   });
 
   // Calculator State
-  const [calcCurrency, setCalcCurrency] = useState("SHELL");
+  const [calcCurrency, setCalcCurrency] = useState("");
   const [calcAmount, setCalcAmount] = useState<number | string>(100);
 
-  const formatRupiah = (val: number) => {
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(val || 0);
-  };
-  const formatRate = (val: number) =>
-  new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 4,
-  }).format(val || 0);
+  useEffect(() => {
+    if (!calcCurrency && currencies && currencies.length > 0) {
+      setCalcCurrency(currencies[0].code);
+    }
+  }, [currencies, calcCurrency]);
 
   const openAddModal = () => {
     setEditingItem(null);
@@ -96,7 +92,7 @@ export default function CurrenciesPage() {
       name: "",
       symbol: "",
       rate_to_idr: "",
-      provider_code: "KIOSGAMER",
+      provider_code: "",
       description: "",
       is_active: true,
     });
@@ -182,11 +178,12 @@ export default function CurrenciesPage() {
     }
   };
 
-  // Calculator conversion logic
-  const selectedCalcCur = currencies?.find((c) => c.code === calcCurrency);
+  // Calculator conversion logic (kurs tidak dibulatkan; hasil perkalian dibulatkan ke atas / ceil)
+  const selectedCalcCur = currencies?.find((c) => c.code === calcCurrency) || currencies?.[0];
   const calcRate = selectedCalcCur?.rate_to_idr || 0;
   const numAmount = typeof calcAmount === "number" ? calcAmount : parseFloat(calcAmount) || 0;
-  const totalConverted = numAmount * calcRate;
+  const rawConverted = numAmount * calcRate;
+  const totalConverted = convertToIDR(numAmount, calcRate);
 
   return (
     <div className="space-y-6">
@@ -257,13 +254,20 @@ export default function CurrenciesPage() {
             />
           </div>
 
-          <div className="sm:mt-4 p-3 rounded-xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-between">
+          <div className="sm:mt-4 p-3 rounded-xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-between gap-2">
             <span className="text-xs text-slate-400 flex items-center gap-1.5">
               Hasil IDR <ArrowRight className="w-3.5 h-3.5 text-indigo-400" />
             </span>
-            <span className="text-base font-extrabold text-emerald-400 font-mono">
-              {formatRupiah(totalConverted)}
-            </span>
+            <div className="text-right">
+              <span className="text-base font-extrabold text-emerald-400 font-mono block">
+                {formatRupiah(totalConverted)}
+              </span>
+              {rawConverted !== totalConverted && rawConverted > 0 && (
+                <span className="text-[10px] text-slate-400 font-mono">
+                  ({rawConverted.toLocaleString("id-ID", { maximumFractionDigits: 6 })} → ceil)
+                </span>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -443,17 +447,48 @@ export default function CurrenciesPage() {
 
                   <div>
                     <label className="block text-slate-300 font-medium mb-1">
-                      Provider / Asal
+                      Provider Terhubung (opsional, pisahkan koma)
                     </label>
                     <input
                       type="text"
-                      placeholder="misal: KIOSGAMER"
+                      placeholder="misal: KIOSGAMER atau IDV,PROVIDERLAIN"
                       value={formData.provider_code}
                       onChange={(e) =>
                         setFormData({ ...formData, provider_code: e.target.value.toUpperCase() })
                       }
                       className="w-full bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase font-mono focus:outline-none focus:border-indigo-500"
                     />
+                    {providers && providers.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {providers.map((p) => {
+                          const code = p.code.toUpperCase();
+                          const activeTokens = formData.provider_code
+                            .split(",")
+                            .map((s) => s.trim().toUpperCase())
+                            .filter(Boolean);
+                          const selected = activeTokens.includes(code);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                const next = selected
+                                  ? activeTokens.filter((t) => t !== code)
+                                  : [...activeTokens.filter((t) => t !== "MANUAL"), code];
+                                setFormData({ ...formData, provider_code: next.join(",") });
+                              }}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-mono border transition ${
+                                selected
+                                  ? "bg-indigo-600/30 border-indigo-500 text-indigo-200"
+                                  : "bg-slate-800 border-slate-700 text-slate-400 hover:text-white"
+                              }`}
+                            >
+                              {code}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 
