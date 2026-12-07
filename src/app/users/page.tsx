@@ -3,7 +3,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import { createPortal } from "react-dom";
-import { Users, Plus, Edit2, Key, Wallet, Shield, Check, X, Copy } from "lucide-react";
+import { Users, Plus, Edit2, Key, Wallet, Shield, Check, X, Copy, Eye, EyeOff } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -28,6 +28,8 @@ export default function UsersPage() {
 
   // API Key management state di dalam modal edit
   const [isCopied, setIsCopied] = useState(false);
+  const [isSecretCopied, setIsSecretCopied] = useState(false);
+  const [showApiSecret, setShowApiSecret] = useState(false);
   const [isGeneratingKey, setIsGeneratingKey] = useState(false);
   const [confirmRegenerateKey, setConfirmRegenerateKey] = useState(false);
 
@@ -149,9 +151,18 @@ export default function UsersPage() {
     setTimeout(() => setIsCopied(false), 2000);
   };
 
+  const copyApiSecret = (text: string) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setIsSecretCopied(true);
+    setTimeout(() => setIsSecretCopied(false), 2000);
+  };
+
   const openEditModal = (user: any) => {
     setSelectedUser(user);
     setIsCopied(false);
+    setIsSecretCopied(false);
+    setShowApiSecret(false);
     setFormData({
       name: user.name,
       email: user.email,
@@ -542,6 +553,48 @@ export default function UsersPage() {
                           </button>
                         </div>
                       </div>
+
+                      {selectedUser.api_key.secret && (
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            API Secret H2H (untuk HMAC-SHA256)
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type={showApiSecret ? "text" : "password"}
+                              readOnly
+                              value={selectedUser.api_key.secret}
+                              className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 px-3 text-slate-100 font-mono text-[11px] focus:outline-none select-all"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowApiSecret((v) => !v)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
+                              title={showApiSecret ? "Sembunyikan Secret" : "Tampilkan Secret"}
+                            >
+                              {showApiSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => copyApiSecret(selectedUser.api_key.secret)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 hover:text-amber-300 font-semibold text-xs whitespace-nowrap transition-colors"
+                              title="Salin API Secret"
+                            >
+                              {isSecretCopied ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-emerald-400">Tersalin</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Salin</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="pt-1 flex items-center justify-between">
                         <span className="text-[10px] text-slate-400">

@@ -32,24 +32,46 @@ type Parameter = { field: string; type: string; required: string; description: s
 /* Parameter tables                                                    */
 /* ------------------------------------------------------------------ */
 
+const nonceParam: Parameter = {
+  field: "nonce",
+  type: "string",
+  required: "Ya",
+  description: "String unik sekali pakai per request (mis. UUID atau random hex, maks 128 karakter ASCII tanpa spasi).",
+};
+
+const timestampParam: Parameter = {
+  field: "timestamp",
+  type: "string | number",
+  required: "Ya",
+  description: "Unix timestamp dalam detik (UTC). Ditolak jika lebih dari 5 menit dari waktu server.",
+};
+
 const balanceParams: Parameter[] = [
   { field: "apikey", type: "string", required: "Ya", description: "API Key akun Anda." },
-  { field: "sign", type: "string", required: "Ya", description: 'md5(apikey + "balance")' },
+  nonceParam,
+  timestampParam,
+  { field: "sign", type: "string", required: "Ya", description: 'hmac_sha256(secret, nonce + timestamp + "balance") dalam hex lowercase.' },
 ];
 
 const categoryParams: Parameter[] = [
   { field: "apikey", type: "string", required: "Ya", description: "API Key akun Anda." },
-  { field: "sign", type: "string", required: "Ya", description: 'md5(apikey + "category")' },
+  nonceParam,
+  timestampParam,
+  { field: "sign", type: "string", required: "Ya", description: 'hmac_sha256(secret, nonce + timestamp + "category") dalam hex lowercase.' },
 ];
 
 const priceListParams: Parameter[] = [
   { field: "apikey", type: "string", required: "Ya", description: "API Key akun Anda." },
-  { field: "sign", type: "string", required: "Ya", description: 'md5(apikey + "pricelist")' },
+  nonceParam,
+  timestampParam,
+  { field: "sign", type: "string", required: "Ya", description: 'hmac_sha256(secret, nonce + timestamp + "pricelist") dalam hex lowercase.' },
 ];
 
 const productParams: Parameter[] = [
   { field: "apikey", type: "string", required: "Ya", description: "API Key akun Anda." },
-  { field: "sign", type: "string", required: "Ya", description: 'md5(apikey + "product")' },
+  nonceParam,
+  timestampParam,
+  { field: "sign", type: "string", required: "Ya", description: 'hmac_sha256(secret, nonce + timestamp + "product") dalam hex lowercase.' },
   { field: "brand", type: "string", required: "Ya", description: "Nama brand sesuai hasil endpoint Daftar Brand, misalnya Mobile Legends: Bang Bang (tidak case-sensitive)." },
 ];
 
@@ -59,15 +81,19 @@ const transactionParams: Parameter[] = [
   { field: "user_id", type: "string", required: "Ya", description: "ID akun/player tujuan, misalnya 12345678." },
   { field: "server_id", type: "string", required: "Opsional", description: "Zone/Server ID, misalnya 2001. Kosongkan atau hilangkan jika game tidak memerlukannya." },
   { field: "ref_id", type: "string", required: "Ya", description: "ID referensi unik dari sistem Anda. Pengiriman ulang ID yang sama tidak akan charge ganda." },
-  { field: "sign", type: "string", required: "Ya", description: "md5(apikey + ref_id)" },
-  { field: "testing", type: "boolean", required: "Opsional", description: "Set true untuk sandbox tanpa potong saldo nyata." },
-  { field: "callback_url", type: "string", required: "Opsional", description: "URL webhook untuk menerima notifikasi hasil transaksi. Jika kosong, memakai Webhook URL pada API Key." },
+  nonceParam,
+  timestampParam,
+  { field: "sign", type: "string", required: "Ya", description: "hmac_sha256(secret, nonce + timestamp + ref_id) dalam hex lowercase." },
+  { field: "testing", type: "boolean", required: "Opsional", description: "Tidak didukung (biarkan false). Semua order diproses ke provider aktif." },
+  { field: "callback_url", type: "string", required: "Opsional", description: "URL webhook HTTPS untuk menerima notifikasi hasil transaksi. Jika kosong, memakai Webhook URL pada API Key." },
 ];
 
 const checkStatusParams: Parameter[] = [
   { field: "apikey", type: "string", required: "Ya", description: "API Key akun Anda." },
   { field: "ref_id", type: "string", required: "Ya", description: "ref_id transaksi yang ingin dicek." },
-  { field: "sign", type: "string", required: "Ya", description: "md5(apikey + ref_id)" },
+  nonceParam,
+  timestampParam,
+  { field: "sign", type: "string", required: "Ya", description: "hmac_sha256(secret, nonce + timestamp + ref_id) dalam hex lowercase." },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -76,7 +102,9 @@ const checkStatusParams: Parameter[] = [
 
 const balanceRequest = `{
   "apikey": "YOUR_API_KEY",
-  "sign": "md5(apikey + 'balance')"
+  "nonce": "9f8c7b6a5d4e3c2b1a0f",
+  "timestamp": "1765100000",
+  "sign": "hmac_sha256(secret, nonce + timestamp + 'balance')"
 }`;
 
 const balanceResponse = `{
@@ -87,7 +115,9 @@ const balanceResponse = `{
 
 const categoryRequest = `{
   "apikey": "YOUR_API_KEY",
-  "sign": "md5(apikey + 'category')"
+  "nonce": "9f8c7b6a5d4e3c2b1a0f",
+  "timestamp": "1765100000",
+  "sign": "hmac_sha256(secret, nonce + timestamp + 'category')"
 }`;
 
 const categoryResponse = `{
@@ -107,7 +137,9 @@ const categoryResponse = `{
 
 const priceRequest = `{
   "apikey": "YOUR_API_KEY",
-  "sign": "md5(apikey + 'pricelist')"
+  "nonce": "9f8c7b6a5d4e3c2b1a0f",
+  "timestamp": "1765100000",
+  "sign": "hmac_sha256(secret, nonce + timestamp + 'pricelist')"
 }`;
 
 const priceResponse = `{
@@ -126,7 +158,9 @@ const priceResponse = `{
 
 const productRequest = `{
   "apikey": "YOUR_API_KEY",
-  "sign": "md5(apikey + 'product')",
+  "nonce": "9f8c7b6a5d4e3c2b1a0f",
+  "timestamp": "1765100000",
+  "sign": "hmac_sha256(secret, nonce + timestamp + 'product')",
   "brand": "Mobile Legends: Bang Bang"
 }`;
 
@@ -137,7 +171,9 @@ const productResponse = `{
       "category": "Games",
       "brand": "Mobile Legends: Bang Bang",
       "price": 19200,
-      "sku_code": "MLBB_86"
+      "sku_code": "MLBB_86",
+      "buyer_product_status": true,
+      "seller_product_status": true
     }
   ]
 }`;
@@ -148,7 +184,9 @@ const transactionRequest = `{
   "user_id": "12345678",
   "server_id": "2001",
   "ref_id": "REF-20260901-001",
-  "sign": "md5(apikey + ref_id)",
+  "nonce": "9f8c7b6a5d4e3c2b1a0f",
+  "timestamp": "1765100000",
+  "sign": "hmac_sha256(secret, nonce + timestamp + ref_id)",
   "testing": false,
   "callback_url": "https://domain-partner.com/api/callback"
 }`;
@@ -165,14 +203,16 @@ const transactionResponse = `{
     "rc": "00",
     "sn": "Josjis. RefId : REF-20260901-001",
     "price": 19200,
-    "sign": "md5(apikey + ref_id)"
+    "sign": "hmac_sha256(secret, nonce + timestamp + ref_id)"
   }
 }`;
 
 const checkStatusRequest = `{
   "apikey": "YOUR_API_KEY",
   "ref_id": "REF-20260901-001",
-  "sign": "md5(apikey + ref_id)"
+  "nonce": "9f8c7b6a5d4e3c2b1a0f",
+  "timestamp": "1765100000",
+  "sign": "hmac_sha256(secret, nonce + timestamp + ref_id)"
 }`;
 
 const callbackPayload = `{
@@ -187,11 +227,13 @@ const callbackPayload = `{
     "rc": "00",
     "sn": "Josjis. RefId : REF-20260901-001",
     "price": 19200,
-    "sign": "md5(ref_id + apikey + status)"
+    "nonce": "cb_7a6b5c4d3e2f1a0b9c8d7e6f",
+    "timestamp": "1765100012",
+    "sign": "hmac_sha256(secret, nonce + timestamp + ref_id + status)"
   }
 }`;
 
-const errorSample = `// 401 Unauthorized (API key / signature salah, akun nonaktif)
+const errorSample = `// 401 Unauthorized (API key / HMAC-SHA256 salah, timestamp basi >5 menit, nonce berulang, akun nonaktif)
 {
   "data": [],
   "message": "invalid signature"
@@ -203,16 +245,36 @@ const errorSample = `// 401 Unauthorized (API key / signature salah, akun nonakt
   "message": "brand not found"
 }`;
 
-const curlSample = `curl -X POST ${BASE_URL}/api/v1/h2h/transaction \\
+const curlSample = `NONCE=$(openssl rand -hex 16)
+TIMESTAMP=$(date +%s)
+REF_ID="REF-20260901-001"
+SIGN=$(printf "%s" "\${NONCE}\${TIMESTAMP}\${REF_ID}" | openssl dgst -sha256 -hmac "YOUR_API_SECRET" -hex | sed 's/^.* //')
+
+curl -X POST ${BASE_URL}/api/v1/h2h/transaction \\
   -H "Content-Type: application/json" \\
-  -d '${transactionRequest}'`;
+  -d "{
+    \\"apikey\\": \\"YOUR_API_KEY\\",
+    \\"sku_code\\": \\"MLBB_86\\",
+    \\"user_id\\": \\"12345678\\",
+    \\"server_id\\": \\"2001\\",
+    \\"ref_id\\": \\"\${REF_ID}\\",
+    \\"nonce\\": \\"\${NONCE}\\",
+    \\"timestamp\\": \\"\${TIMESTAMP}\\",
+    \\"sign\\": \\"\${SIGN}\\",
+    \\"testing\\": false,
+    \\"callback_url\\": \\"https://domain-partner.com/api/callback\\"
+  }"`;
 
 const nodeSample = `const crypto = require("crypto");
 
 const apikey = "YOUR_API_KEY";
+const secret = process.env.H2H_API_SECRET; // jangan hardcode / taruh di frontend
 const refId = "REF-" + Date.now();
-const sign = crypto.createHash("md5")
-  .update(apikey + refId)
+const nonce = crypto.randomBytes(16).toString("hex");
+const timestamp = Math.floor(Date.now() / 1000).toString();
+const sign = crypto
+  .createHmac("sha256", secret)
+  .update(nonce + timestamp + refId)
   .digest("hex");
 
 const response = await fetch("${BASE_URL}/api/v1/h2h/transaction", {
@@ -224,6 +286,8 @@ const response = await fetch("${BASE_URL}/api/v1/h2h/transaction", {
     user_id: "12345678",
     server_id: "2001", // opsional
     ref_id: refId,
+    nonce,
+    timestamp,
     sign,
     testing: false,
     callback_url: "https://yourwebsite.com/api/callback"
@@ -233,8 +297,11 @@ console.log(await response.json());`;
 
 const phpSample = `<?php
 $apikey = "YOUR_API_KEY";
+$secret = getenv("H2H_API_SECRET");
 $refId = "REF-" . time();
-$sign = md5($apikey . $refId);
+$nonce = bin2hex(random_bytes(16));
+$timestamp = (string) time();
+$sign = hash_hmac("sha256", $nonce . $timestamp . $refId, $secret);
 
 $payload = [
   "apikey" => $apikey,
@@ -242,6 +309,8 @@ $payload = [
   "user_id" => "12345678",
   "server_id" => "2001", // opsional
   "ref_id" => $refId,
+  "nonce" => $nonce,
+  "timestamp" => $timestamp,
   "sign" => $sign,
   "testing" => false,
   "callback_url" => "https://yourwebsite.com/api/callback"
@@ -439,10 +508,10 @@ export default function AdminApiDocsPage() {
         />
         <div className="grid gap-4 md:grid-cols-4">
           {[
-            ["1", "Dapatkan API Key", "Login sebagai Member/Reseller dan buka menu API Key untuk memperoleh API Key Anda."],
+            ["1", "Dapatkan API Key & Secret", "Admin membuatkan API Key dan API Secret pada akun Reseller/Member Anda melalui menu Pengguna."],
             ["2", "Whitelist IP Server", "Daftarkan IP publik server Anda ke Admin. Request dari IP di luar whitelist ditolak."],
             ["3", "Isi Saldo Deposit", "Lakukan deposit melalui Dashboard. Saldo dipotong otomatis pada transaksi sukses."],
-            ["4", "Kirim API & Callback", "Kirim order ke endpoint. Sistem akan memproses lalu mengirim callback saat status berubah."],
+            ["4", "Kirim API & Callback", "Kirim order bertanda tangan HMAC-SHA256. Sistem memproses lalu mengirim callback saat status final."],
           ].map(([number, title, description]) => (
             <div key={number} className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-black text-white">
@@ -459,40 +528,54 @@ export default function AdminApiDocsPage() {
         <SectionTitle
           id="auth"
           icon={ShieldCheck}
-          title="Autentikasi & Pembuatan Signature MD5"
-          description="Keamanan payload menggunakan API Key dan MD5 signature."
+          title="Autentikasi & Signature HMAC-SHA256"
+          description="Keamanan payload menggunakan API Key, API Secret, nonce sekali pakai, timestamp, dan HMAC-SHA256."
         />
         <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5 md:p-6">
           <p className="text-xs leading-relaxed text-slate-300">
-            Setiap request H2H wajib menyertakan <code className="font-bold text-indigo-300">apikey</code> dan{" "}
-            <code className="font-bold text-amber-400">sign</code>. Signature dibuat dari API Key digabung dengan kata kunci
-            endpoint (atau <code className="text-slate-100">ref_id</code> untuk transaksi). Tidak ada secret key terpisah.
+            Setiap request H2H wajib menyertakan <code className="font-bold text-indigo-300">apikey</code>,{" "}
+            <code className="font-bold text-sky-300">nonce</code>,{" "}
+            <code className="font-bold text-sky-300">timestamp</code> (Unix detik), dan{" "}
+            <code className="font-bold text-amber-400">sign</code>. Signature dihitung menggunakan{" "}
+            <code className="font-bold text-emerald-400">HMAC-SHA256</code> dengan <code className="text-slate-100">secret</code>{" "}
+            sebagai key atas string gabungan <code className="text-slate-100">nonce + timestamp + payload</code>.
           </p>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
-              <p className="text-xs font-bold text-white">Transaksi & cek status</p>
+              <p className="text-xs font-bold text-white">Transaksi &amp; cek status</p>
               <code className="mt-3 block rounded-lg border border-amber-500/20 bg-amber-500/10 p-2.5 text-xs font-bold text-amber-400">
-                sign = md5(apikey + ref_id)
+                sign = hmac_sha256(secret, nonce + timestamp + ref_id)
               </code>
             </div>
             <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
-              <p className="text-xs font-bold text-white">Saldo, brand, harga & produk</p>
+              <p className="text-xs font-bold text-white">Saldo, brand, harga &amp; produk</p>
               <div className="mt-3 space-y-2">
                 <code className="block rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-2 text-xs font-bold text-emerald-400">
-                  md5(apikey + "balance")
+                  hmac_sha256(secret, nonce + timestamp + "balance")
                 </code>
-                <code className="block text-xs font-bold text-sky-400">md5(apikey + "category")</code>
-                <code className="block text-xs font-bold text-sky-400">md5(apikey + "pricelist")</code>
-                <code className="block text-xs font-bold text-sky-400">md5(apikey + "product")</code>
+                <code className="block text-xs font-bold text-sky-400">hmac_sha256(secret, nonce + timestamp + "category")</code>
+                <code className="block text-xs font-bold text-sky-400">hmac_sha256(secret, nonce + timestamp + "pricelist")</code>
+                <code className="block text-xs font-bold text-sky-400">hmac_sha256(secret, nonce + timestamp + "product")</code>
               </div>
             </div>
           </div>
+          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs text-slate-300">
+            <h3 className="font-bold text-white">Proteksi Anti-Replay</h3>
+            <ul className="mt-2 list-inside list-disc space-y-1 text-slate-400">
+              <li>
+                <strong>Timestamp segar (±5 menit):</strong> request dengan <code className="text-slate-200">timestamp</code> basi atau selisih lebih dari 5 menit dari waktu server akan ditolak.
+              </li>
+              <li>
+                <strong>Nonce sekali pakai:</strong> nilai <code className="text-slate-200">nonce</code> tidak boleh dipakai ulang untuk API Key yang sama; request duplikat akan ditolak.
+              </li>
+            </ul>
+          </div>
           <p className="text-xs leading-relaxed text-slate-400">
-            Response transaksi dan cek status juga menyertakan <code className="text-amber-400">sign = md5(apikey + ref_id)</code> yang dapat Anda verifikasi.
+            Response transaksi dan cek status juga menyertakan <code className="text-amber-400">sign = hmac_sha256(secret, nonce + timestamp + ref_id)</code> yang dapat Anda verifikasi menggunakan <code className="text-slate-200">nonce</code> dan <code className="text-slate-200">timestamp</code> request Anda.
           </p>
           <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/10 p-4 text-xs text-indigo-100">
             <KeyRound className="mr-2 inline h-4 w-4 text-indigo-300" />
-            API Key bersifat rahasia. Simpan hanya di server Anda (environment variable), jangan ditaruh di frontend atau dibagikan ke pihak lain. Jika bocor, segera buat ulang dari menu API Key.
+            API Key &amp; API Secret bersifat rahasia. Simpan hanya di server Anda (environment variable), jangan pernah mengirim <code>secret</code> di payload request atau menaruhnya di frontend. Jika bocor, segera regenerate melalui Admin.
           </div>
         </div>
       </section>
@@ -534,7 +617,7 @@ export default function AdminApiDocsPage() {
           id="price-list"
           icon={Tag}
           title="3. Cek Daftar Harga & SKU Produk"
-          description="Mengambil seluruh katalog aktif, sku_code, dan harga sesuai tier akun Anda."
+          description="Mengambil seluruh katalog, sku_code, status ketersediaan (termasuk cut-off WIB), dan harga IDR sesuai tier akun Anda."
         />
         <EndpointCard
           endpoint="/api/v1/h2h/price-list"
@@ -543,6 +626,12 @@ export default function AdminApiDocsPage() {
           request={priceRequest}
           response={priceResponse}
         />
+        <p className="text-xs leading-relaxed text-slate-400">
+          Catatan: Apabila produk sedang nonaktif atau berada dalam jadwal <strong>cut-off (WIB)</strong>, field{" "}
+          <code className="text-slate-200">buyer_product_status</code> dan{" "}
+          <code className="text-slate-200">seller_product_status</code> bernilai <code className="text-rose-400">false</code> pada{" "}
+          <code>/price-list</code> maupun <code>/product</code>.
+        </p>
       </section>
 
       <section className="space-y-6">
@@ -550,7 +639,7 @@ export default function AdminApiDocsPage() {
           id="product"
           icon={Package}
           title="4. Daftar Produk Berdasarkan Brand"
-          description="Mengambil produk dan harga untuk satu brand tertentu."
+          description="Mengambil produk, status ketersediaan, dan harga untuk satu brand tertentu."
         />
         <EndpointCard
           endpoint="/api/v1/h2h/product"
@@ -566,7 +655,7 @@ export default function AdminApiDocsPage() {
           id="transaction"
           icon={Zap}
           title="5. Melakukan Transaksi Top-Up"
-          description="Mengeksekusi order item game atau voucher secara instan."
+          description="Mengeksekusi order item game atau voucher secara instan. Order selama masa cut-off WIB ditolak otomatis (RC 07) tanpa memotong saldo."
         />
         <EndpointCard
           endpoint="/api/v1/h2h/transaction"
@@ -609,7 +698,7 @@ export default function AdminApiDocsPage() {
             <h3 className="font-bold text-white">Ketentuan webhook</h3>
             <ul className="mt-2 list-inside list-disc space-y-1.5 leading-relaxed text-slate-400">
               <li>
-                Signature callback: <code className="text-amber-400">md5(ref_id + apikey + status)</code>. Hitung ulang di server Anda dan cocokkan dengan <code>data.sign</code> atau header <code>X-Callback-Signature</code>.
+                Signature callback: <code className="text-amber-400">hmac_sha256(secret, data.nonce + data.timestamp + data.ref_id + data.status)</code>. Hitung ulang di server Anda dan cocokkan secara constant-time dengan <code>data.sign</code> atau header <code>X-Callback-Signature</code> (header <code>X-Callback-Nonce</code> &amp; <code>X-Callback-Timestamp</code> juga disertakan).
               </li>
               <li>Callback memiliki timeout 15 detik. Respons dengan HTTP <code className="text-emerald-400">200 OK</code> secepat mungkin.</li>
               <li>Sebagai cadangan, gunakan endpoint Cek Status bila callback tidak diterima.</li>
@@ -639,9 +728,9 @@ export default function AdminApiDocsPage() {
               {[
                 ["00", "Sukses", "Transaksi berhasil; serial number terbit.", "Terpotong", "text-emerald-400"],
                 ["03", "Pending", "Sedang diproses. Tunggu callback atau cek status berkala.", "Terpotong sementara", "text-amber-400"],
-                ["07", "Gagal", "Produk gangguan/cut-off atau SKU tidak ditemukan.", "Tidak terpotong", "text-rose-400"],
+                ["07", "Gagal", "Produk gangguan, sedang dalam masa cut-off (WIB), atau SKU tidak ditemukan.", "Tidak terpotong", "text-rose-400"],
                 ["17", "Gagal", "Saldo deposit tidak mencukupi.", "Tidak terpotong", "text-rose-400"],
-                ["40", "Gagal", "API Key/signature tidak valid, IP tidak di-whitelist, atau parameter tidak valid.", "Tidak terpotong", "text-rose-400"],
+                ["40", "Gagal", "API Key/HMAC-SHA256 tidak valid, timestamp basi (>5 menit), nonce berulang, IP tidak di-whitelist, atau parameter tidak valid.", "Tidak terpotong", "text-rose-400"],
               ].map(([code, status, note, balance, color]) => (
                 <tr key={code}>
                   <td className={`px-5 py-3 text-sm font-black ${color}`}>{code}</td>
@@ -655,11 +744,11 @@ export default function AdminApiDocsPage() {
         </div>
         <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 md:p-6">
           <p className="text-xs leading-relaxed text-slate-300">
-            Endpoint transaksi dan cek status selalu mengembalikan HTTP <code className="text-emerald-400">200</code> dengan hasil pada <code>status</code> dan <code>rc</code>. Endpoint saldo, brand, harga, dan produk memakai status HTTP berikut:
+            Endpoint transaksi dan cek status mengembalikan HTTP <code className="text-emerald-400">200</code> untuk hasil bisnis (<code>status</code> &amp; <code>rc</code>), atau HTTP <code className="text-slate-200">400</code> bila body JSON/parameter wajib tidak valid. Endpoint saldo, brand, harga, dan produk memakai status HTTP berikut:
           </p>
           <ul className="list-inside list-disc space-y-1 text-xs text-slate-400">
-            <li><code className="text-slate-200">400</code> parameter request tidak valid</li>
-            <li><code className="text-slate-200">401</code> API Key atau signature salah, atau akun nonaktif</li>
+            <li><code className="text-slate-200">400</code> parameter request tidak valid (termasuk format <code>timestamp</code> atau <code>nonce</code> kosong)</li>
+            <li><code className="text-slate-200">401</code> API Key atau signature HMAC-SHA256 salah, timestamp basi (&gt;5 menit), nonce berulang, atau akun nonaktif</li>
             <li><code className="text-slate-200">404</code> brand tidak ditemukan (endpoint produk per brand)</li>
           </ul>
           <CodeBlock title="Contoh Response Error" value={errorSample} tone="text-rose-300" />
@@ -694,7 +783,7 @@ export default function AdminApiDocsPage() {
           />
           <p className="mt-4 flex items-center gap-2 text-xs text-slate-400">
             <Server className="h-4 w-4 text-indigo-400" />
-            Simpan API Key hanya di environment variable server.
+            Simpan API Key &amp; API Secret hanya di environment variable server.
           </p>
         </div>
       </section>
