@@ -811,13 +811,13 @@ const providerStatusClass = (status?: string) => {
                 <th className="py-3.5 pl-5 pr-2 w-8">
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={selectableTxs.length === 0} className="accent-indigo-500" title="Pilih semua yang berstatus processing di halaman ini" />
                 </th>
-                <th className="py-3.5 px-4 text-left">ORDER ID & WAKTU</th>
+                <th className="py-3.5 px-4 text-left">ORDER ID & PROVIDER</th>
                 <th className="py-3.5 px-4 text-left">NOMINAL & GAME</th>
                 <th className="py-3.5 px-4 text-left">TUJUAN</th>
                 <th className="py-3.5 px-4 text-center">HARGA</th>
                 <th className="py-3.5 px-3 text-left">SPEED</th>
                 <th className="py-3.5 px-4 text-center">STATUS</th>
-                <th className="py-3.5 px-4 text-left min-w-[150px]">INVOICE</th>
+                <th className="py-3.5 px-4 text-left min-w-[150px]">INVOICE & WAKTU</th>
                 <th className="py-3.5 px-4 text-center">AKSI</th>
               </tr>
             </thead>
@@ -831,18 +831,22 @@ const providerStatusClass = (status?: string) => {
                         <input type="checkbox" checked={selectedIds.includes(tx.id)} onChange={() => toggleOne(tx.id)} disabled={tx.status !== "processing"} className="accent-indigo-500 disabled:opacity-30" />
                       </td>
 
-                      {/* Order ID & Waktu */}
+                      {/* Order ID & Provider (klik Order ID = modal Request & Response) */}
                       <td className="py-3.5 px-4 text-left max-w-[240px]">
                         <div className="space-y-1">
                           <div className="flex items-center gap-1">
                             <CopyButton text={orderId} title="Salin Order ID" />
-                            <span className="font-mono font-bold text-slate-200 truncate" title={orderId}>
-                              {orderId || "-"}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setResponseModal({ isOpen: true, tx, copied: false })}
+                              className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group max-w-[200px] text-left"
+                              title="Klik untuk melihat Request & Response Provider"
+                            >
+                              <span className="truncate">{orderId || "-"}</span>
+                              <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </button>
                           </div>
-                          <span className="text-[10px] text-slate-500 block">
-                            {new Date(tx.created_at).toLocaleString("id-ID")}
-                          </span>
+                          <span className="text-[10px] text-slate-500 block">{getProviderName(tx)}</span>
                         </div>
                       </td>
 
@@ -880,22 +884,21 @@ const providerStatusClass = (status?: string) => {
                         </span>
                       </td>
 
-                      {/* Invoice + Provider (klik = modal Request & Response) */}
+                      {/* Invoice + Waktu */}
                       <td className="py-3.5 px-4 text-left max-w-[240px]">
                         <div className="space-y-1">
                           <div className="flex items-center gap-1">
                             <CopyButton text={tx.invoice_number} title="Salin Invoice" />
-                            <button
-                              type="button"
-                              onClick={() => setResponseModal({ isOpen: true, tx, copied: false })}
-                              className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group max-w-[200px] text-left"
-                              title="Klik untuk melihat Request & Response Provider"
+                            <span
+                              className="font-mono font-bold text-slate-200 truncate max-w-[200px]"
+                              title={tx.invoice_number}
                             >
-                              <span className="truncate">{tx.invoice_number}</span>
-                              <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-                            </button>
+                              {tx.invoice_number}
+                            </span>
                           </div>
-                          <span className="text-[10px] text-slate-500 block">{getProviderName(tx)}</span>
+                          <span className="text-[10px] text-slate-500 block">
+                            {new Date(tx.created_at).toLocaleString("id-ID")}
+                          </span>
                         </div>
                       </td>
 
