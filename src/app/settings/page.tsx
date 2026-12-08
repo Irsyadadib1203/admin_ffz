@@ -19,6 +19,7 @@ import {
   Send,
   Bell,
   AlertTriangle,
+  ClipboardList,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -29,6 +30,7 @@ type TelegramSettings = {
   bot_token: string;
   chat_id: string;
   security_chat_id: string;
+  admin_audit_chat_id: string;
   pending_chat_id: string;
   price_change_chat_id: string;
   price_compare_chat_id: string;
@@ -153,6 +155,7 @@ export default function SettingsPage() {
     bot_token: "",
     chat_id: "",
     security_chat_id: "",
+    admin_audit_chat_id: "",
     pending_chat_id: "",
     price_change_chat_id: "",
     price_compare_chat_id: "",
@@ -171,6 +174,7 @@ export default function SettingsPage() {
         bot_token: tgData.bot_token ?? "",
         chat_id: pending,
         security_chat_id: tgData.security_chat_id ?? "",
+        admin_audit_chat_id: tgData.admin_audit_chat_id ?? "",
         pending_chat_id: pending,
         price_change_chat_id: tgData.price_change_chat_id ?? "",
         price_compare_chat_id: tgData.price_compare_chat_id ?? "",
@@ -198,7 +202,7 @@ export default function SettingsPage() {
   };
 
   const handleTestTelegram = async (
-    channel: "pending" | "security" | "price_change" | "price_compare",
+    channel: "pending" | "security" | "admin_audit" | "price_change" | "price_compare",
     chatId: string,
     label: string
   ) => {
@@ -532,7 +536,7 @@ export default function SettingsPage() {
           {/* Security Chat ID */}
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1.5">
-              Chat ID Trigger Keamanan <span className="text-slate-600">(Security Alert)</span>
+              Chat ID Trigger Keamanan <span className="text-slate-600">(Ancaman, Blokir IP, Serangan)</span>
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
@@ -553,6 +557,35 @@ export default function SettingsPage() {
                 title="Kirim pesan test ke Chat ID Trigger Keamanan"
               >
                 {testingChannel === "security" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Test
+              </button>
+            </div>
+          </div>
+
+          {/* Admin Audit Chat ID */}
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">
+              Chat ID Audit &amp; Perubahan Sensitif Admin <span className="text-slate-600">(Saldo, API Key, RBAC, IDV)</span>
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <ClipboardList className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={tgForm.admin_audit_chat_id}
+                  onChange={(e) => setTgForm((f) => ({ ...f, admin_audit_chat_id: e.target.value }))}
+                  placeholder="-1001234567890"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30 transition-all font-mono"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleTestTelegram("admin_audit", tgForm.admin_audit_chat_id, "Audit & Perubahan Sensitif Admin")}
+                disabled={testingChannel !== null || !tgForm.bot_token || !tgForm.admin_audit_chat_id}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all disabled:opacity-40 flex items-center gap-1.5 shrink-0"
+                title="Kirim pesan test ke Chat ID Audit & Perubahan Sensitif Admin"
+              >
+                {testingChannel === "admin_audit" ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                 Test
               </button>
             </div>

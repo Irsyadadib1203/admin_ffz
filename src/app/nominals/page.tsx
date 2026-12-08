@@ -811,11 +811,16 @@ export default function NominalsPage() {
               {nominals && nominals.length > 0 ? (
                 nominals.map((item: any) => {
                   const isChecked = selectedIds.includes(item.id);
+                  const cutoffNow = isNominalInCutoff(item);
                   return (
                     <tr
                       key={item.id}
-                      className={`hover:bg-slate-800/20 transition-colors ${
-                        isChecked ? "bg-indigo-950/20" : ""
+                      className={`transition-colors ${
+                        isChecked
+                          ? "bg-indigo-950/20 hover:bg-indigo-950/30"
+                          : item.is_active && cutoffNow
+                          ? "bg-rose-950/15 hover:bg-rose-950/25"
+                          : "hover:bg-slate-800/20"
                       }`}
                     >
                       <td className="py-3.5 px-4 text-center">
@@ -876,29 +881,44 @@ export default function NominalsPage() {
                           );
                         })()}
                       </td>
-                      <td className="py-3.5 px-3">
-                        <div className="space-y-1">
-                          {item.is_active ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
-                              <Check className="w-3.5 h-3.5" /> Aktif
+                      <td className="py-3.5 px-3 min-w-[180px]">
+                        <div className="flex flex-col items-start gap-1.5">
+                          {!item.is_active ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-800/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-400">
+                              <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+                              Nonaktif
+                            </span>
+                          ) : cutoffNow ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-pulse" />
+                              Sedang Cut-Off
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-slate-500 font-medium">
-                              <X className="w-3.5 h-3.5" /> Nonaktif
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                              Aktif
                             </span>
                           )}
+
                           {item.cutoff_enabled && (
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border block w-fit ${
-                                isNominalInCutoff(item)
-                                  ? "bg-rose-500/15 border-rose-500/40 text-rose-300"
-                                  : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                            <div
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-1 text-[10px] ${
+                                cutoffNow
+                                  ? "border-rose-500/30 bg-rose-950/40 text-rose-200"
+                                  : "border-amber-500/25 bg-amber-950/30 text-amber-200"
                               }`}
-                              title={`Jadwal Cut-Off: ${item.cutoff_start} - ${item.cutoff_end} WIB`}
+                              title={`Jadwal Cut-Off otomatis: ${item.cutoff_start} – ${item.cutoff_end} WIB`}
                             >
-                              <Clock className="w-2.5 h-2.5" />
-                              {isNominalInCutoff(item) ? "Cut-Off Aktif" : "Cut-Off"} ({item.cutoff_start}–{item.cutoff_end})
-                            </span>
+                              <Clock
+                                className={`h-3 w-3 shrink-0 ${
+                                  cutoffNow ? "text-rose-400" : "text-amber-400"
+                                }`}
+                              />
+                              <span className="text-slate-400 font-medium">Cut-Off</span>
+                              <span className="font-mono font-semibold">
+                                {item.cutoff_start}–{item.cutoff_end} WIB
+                              </span>
+                            </div>
                           )}
                         </div>
                       </td>
@@ -1317,13 +1337,28 @@ export default function NominalsPage() {
                 </div>
 
                 {/* Cut-Off Nominal */}
-                <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
+                <div className={`p-4 rounded-xl border space-y-3 transition-colors ${
+                  formData.cutoff_enabled
+                    ? "bg-amber-950/15 border-amber-500/30"
+                    : "bg-slate-950/80 border-slate-800"
+                }`}>
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <h4 className="font-semibold text-amber-300 flex items-center gap-1.5">
-                        <Clock className="w-4 h-4" />
-                        Jadwal Cut-Off Nominal (WIB)
-                      </h4>
+                      <div className="flex items-center gap-2">
+                        <h4 className="font-semibold text-amber-300 flex items-center gap-1.5">
+                          <Clock className="w-4 h-4" />
+                          Jadwal Cut-Off Nominal (WIB)
+                        </h4>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
+                            formData.cutoff_enabled
+                              ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                              : "border-slate-700 bg-slate-800 text-slate-400"
+                          }`}
+                        >
+                          {formData.cutoff_enabled ? "Aktif" : "Nonaktif"}
+                        </span>
+                      </div>
                       <p className="text-[10px] text-slate-400 mt-0.5">
                         Saat aktif dan berada di rentang jam cut-off, order Web &amp; H2H otomatis ditolak serta status pricelist H2H menjadi nonaktif.
                       </p>

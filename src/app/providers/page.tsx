@@ -897,7 +897,15 @@ const saveKiosgamer = async () => {
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-slate-500"><code className="font-mono text-indigo-400">{"{seller_sku}"}</code> akan diganti dengan SKU Seller/H2H pada nominal transaksi.</p>
+        <div className="space-y-1 text-[11px] text-slate-400">
+          <p>
+            <code className="font-mono text-indigo-400">{"{seller_sku}"}</code> diganti SKU Seller/H2H nominal, sedangkan{" "}
+            <code className="font-mono text-indigo-400">{"{prev_tx_id}"}</code> mengambil ID transaksi sebelumnya (mis. saat membuat transaksi ID 11, nilainya <code className="font-mono text-slate-200">10</code>).
+          </p>
+          <p className="text-slate-500">
+            Jika template belum memakai <code className="font-mono text-slate-300">{"{random}"}</code> atau <code className="font-mono text-slate-300">{"{alnum}"}</code>, akhiran random ditambahkan otomatis tanpa tanda <code className="font-mono text-slate-300">-</code>.
+          </p>
+        </div>
         <button
           onClick={saveReference}
           disabled={saving}
