@@ -842,7 +842,7 @@ const providerStatusClass = (status?: string) => {
                               className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group max-w-[200px] text-left"
                               title="Klik untuk melihat Request & Response Provider"
                             >
-                              <span className="truncate">{orderId || "-"}</span>
+                              <span className="truncate">{orderId || "Lihat Response"}</span>
                               <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
                             </button>
                           </div>
