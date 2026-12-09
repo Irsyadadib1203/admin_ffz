@@ -138,7 +138,7 @@ export default function IDVRedeemPage() {
   // Reveal codes toggle
   const [showCodes, setShowCodes] = useState(false);
 
-  // Selection for deletion
+  // Selection for copy & deletion
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
   // Modals
@@ -154,6 +154,7 @@ export default function IDVRedeemPage() {
 
   const [responseModal, setResponseModal] = useState<HistoryRow | null>(null);
   const [copiedResp, setCopiedResp] = useState(false);
+  const [copiedSelected, setCopiedSelected] = useState(false);
 
   // Parse pasted codes line by line (supports newline, comma, semicolon, whitespace)
   const parsedCodes = useMemo(() => {
@@ -309,18 +310,40 @@ export default function IDVRedeemPage() {
     (h) => h.status !== "pending" && h.status !== "processing"
   );
 
-  const toggleSelectAll = () => {
-    if (selectedIds.length === deletableRows.length && deletableRows.length > 0) {
-      setSelectedIds([]);
-    } else {
-      setSelectedIds(deletableRows.map((h) => h.id));
+  // Salin kode berdasarkan daftar id (urutan mengikuti tabel, bukan urutan klik).
+  // silent = true: tidak menampilkan alert jika gagal (dipakai oleh auto-copy).
+  const copyCodesByIds = async (ids: number[], silent = false) => {
+    const codes = histories
+      .filter((h) => ids.includes(h.id))
+      .map((h) => h.voucher_code);
+    if (codes.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(codes.join("\n"));
+      setCopiedSelected(true);
+      setTimeout(() => setCopiedSelected(false), 2000);
+    } catch {
+      if (!silent) alert("Gagal menyalin kode.");
     }
   };
 
+  const copySelectedCodes = () => copyCodesByIds(selectedIds);
+
+  // Auto-copy dipanggil langsung di handler klik agar diizinkan oleh browser.
+  const toggleSelectAll = () => {
+    const next =
+      selectedIds.length === deletableRows.length && deletableRows.length > 0
+        ? []
+        : deletableRows.map((h) => h.id);
+    setSelectedIds(next);
+    copyCodesByIds(next, true);
+  };
+
   const toggleSelectOne = (id: number) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+    const next = selectedIds.includes(id)
+      ? selectedIds.filter((x) => x !== id)
+      : [...selectedIds, id];
+    setSelectedIds(next);
+    copyCodesByIds(next, true);
   };
 
   const executeDeleteHistory = async () => {
@@ -348,22 +371,6 @@ export default function IDVRedeemPage() {
       setTimeout(() => setCopiedResp(false), 2000);
     } catch {
       alert("Gagal menyalin response.");
-    }
-  };
-
-  const copyFailedCodes = async () => {
-    const failed = histories
-      .filter((h) => h.status === "failed" || h.status === "cancelled")
-      .map((h) => h.voucher_code);
-    if (failed.length === 0) return;
-    try {
-      await navigator.clipboard.writeText(failed.join("\n"));
-      setSubmitNotice({
-        type: "success",
-        text: `${failed.length} kode gagal/dibatalkan pada halaman ini disalin ke clipboard.`,
-      });
-    } catch {
-      alert("Gagal menyalin kode.");
     }
   };
 
@@ -648,7 +655,7 @@ export default function IDVRedeemPage() {
               <div>
                 <h2 className="text-base font-bold text-white">Riwayat Redeem IDV</h2>
                 <p className="text-xs text-slate-400">
-                  Menyimpan status kode dan response lengkap dari IDV. Hapus hanya dilakukan setelah konfirmasi.
+                  Menyimpan status kode dan response lengkap dari IDV. Centang baris untuk menyalin kode otomatis. Hapus hanya dilakukan setelah konfirmasi.
                 </p>
               </div>
             </div>
@@ -663,26 +670,37 @@ export default function IDVRedeemPage() {
                 {showCodes ? "Sembunyikan Kode" : "Tampilkan Kode"}
               </button>
 
-              <button
-                type="button"
-                onClick={copyFailedCodes}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs text-slate-200 border border-slate-700"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Salin Gagal
-              </button>
-
               {selectedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setConfirmDelete({ isOpen: true, mode: "selected", isLoading: false })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Hapus Terpilih ({selectedIds.length})
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={copySelectedCodes}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 px-3 py-1.5 text-xs font-semibold text-indigo-300 transition"
+                  >
+                    {copiedSelected ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        <span className="text-emerald-400">Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Salin Terpilih ({selectedIds.length})
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmDelete({ isOpen: true, mode: "selected", isLoading: false })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Hapus Terpilih ({selectedIds.length})
+                  </button>
+                </>
               )}
 
               {totalHistory > 0 && (
