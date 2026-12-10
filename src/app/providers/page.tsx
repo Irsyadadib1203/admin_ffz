@@ -148,6 +148,15 @@ type IDVSettings = {
   secret_token_configured: boolean;
 };
 
+type DenstrixSettings = {
+  configured: boolean;
+  name: string;
+  base_url: string;
+  username: string;
+  is_active: boolean;
+  api_key_configured: boolean;
+};
+
 type KiosgamerStatus = {
   configured: boolean;
   status: string;
@@ -250,6 +259,10 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
   const [idvPartnerId, setIdvPartnerId] = useState("");
   const [idvSecretToken, setIdvSecretToken] = useState("");
   const [idvUserId, setIdvUserId] = useState("");
+
+  // Denstrix State
+const [denstrix, setDenstrix] = useState<DenstrixSettings | null>(null);
+const [denstrixUsername, setDenstrixUsername] = useState("");
 
   // Kiosgamer States
   const [kiosStatus, setKiosStatus] = useState<KiosgamerStatus | null>(null);
@@ -370,6 +383,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
     setDigi(null);
     setVexagame(null);
     setSipas(null);
+    setDenstrix(null);
     setVexagamePin("");
     setVexagameWebhookSecret("");
     setSipasPassword("");
@@ -493,6 +507,18 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
         setBaseURL(data.base_url);
         setIdvPartnerId(data.partner_id || "");
         setIdvUserId(data.idv_user_id || "");
+        setIsActive(data.is_active);
+      } catch {
+        // fallback
+      }
+      } else if (code === "DENSTRIX") {
+      try {
+        const res = await api.get("/admin/providers/denstrix");
+        const data: DenstrixSettings = res.data.data;
+        setDenstrix(data);
+        setName(data.name);
+        setBaseURL(data.base_url);
+        setDenstrixUsername(data.username || "");
         setIsActive(data.is_active);
       } catch {
         // fallback
@@ -717,6 +743,29 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
       setNotice("Konfigurasi IDV tersimpan.");
     } catch (error: any) {
       setNotice(error.response?.data?.message || "Gagal menyimpan IDV.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveDenstrix = async () => {
+    setSaving(true);
+    setNotice("");
+    try {
+      await api.put("/admin/providers/denstrix", {
+        name,
+        base_url: baseURL,
+        username: denstrixUsername,
+        api_key: apiKey,
+        is_active: isActive,
+      });
+      setAPIKey("");
+      const fresh = await api.get("/admin/providers/denstrix");
+      setDenstrix(fresh.data.data);
+      await mutate();
+      setNotice("Konfigurasi Denstrix tersimpan.");
+    } catch (error: any) {
+      setNotice(error.response?.data?.message || "Gagal menyimpan Denstrix.");
     } finally {
       setSaving(false);
     }
@@ -1869,6 +1918,57 @@ const saveKiosgamer = async () => {
               </div>
             )}
 
+            {/* DENSTRIX MODAL CONTENT */}
+            {selected.code.toUpperCase() === "DENSTRIX" && (
+              <div className="space-y-4 text-xs">
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
+                  <input value={name} onChange={(e) => setName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100" />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Base URL Denstrix</label>
+                  <input type="url" value={baseURL} onChange={(e) => setBaseURL(e.target.value)}
+                    placeholder="https://... (tanpa /v1, ditambahkan otomatis)"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-slate-100" />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Username</label>
+                  <input value={denstrixUsername} onChange={(e) => setDenstrixUsername(e.target.value)}
+                    placeholder="Username akun Denstrix"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-slate-100" />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">
+                    API Key Denstrix{" "}
+                    {denstrix?.api_key_configured && <span className="text-emerald-400">(sudah tersimpan)</span>}
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="absolute left-3 top-3 h-4 w-4 text-slate-500" />
+                    <input type="password" value={apiKey} onChange={(e) => setAPIKey(e.target.value)}
+                      placeholder={denstrix?.api_key_configured ? "Kosongkan untuk mempertahankan API key saat ini" : "Masukkan API key Denstrix"}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 font-mono text-slate-100" />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Pastikan IP server sudah didaftarkan di Denstrix (RC 45 = IP tidak dikenal). Callback masuk ke{" "}
+                  <code className="font-mono text-indigo-400">/api/callback/provider/denstrix</code> dan statusnya
+                  diverifikasi ulang ke Denstrix, jadi tidak perlu webhook secret.
+                </p>
+                <label className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-slate-200 cursor-pointer">
+                  <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="rounded text-indigo-600" />
+                  <span>Aktifkan Denstrix</span>
+                </label>
+                <div className="flex justify-end pt-2">
+                  <button onClick={saveDenstrix} disabled={saving}
+                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60 transition">
+                    <Save className="h-4 w-4" />
+                    {saving ? "Menyimpan..." : "Simpan Denstrix"}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* OTHER / CUSTOM PROVIDER FALLBACK */}
             {selected.code.toUpperCase() !== "DIGIFLAZZ" &&
               selected.code.toUpperCase() !== "KIOSGAMER" &&
@@ -1885,7 +1985,8 @@ const saveKiosgamer = async () => {
               selected.code.toUpperCase() !== "VEXAGAME" &&
               selected.code.toUpperCase() !== "SIPAS" &&
               selected.code.toUpperCase() !== "SIPASTK" &&
-              selected.code.toUpperCase() !== "IDV" && (   
+              selected.code.toUpperCase() !== "IDV" &&
+              selected.code.toUpperCase() !== "DENSTRIX" && (   
                 <div className="space-y-4 text-xs">
                   <div>
                     <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
