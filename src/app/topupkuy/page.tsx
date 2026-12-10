@@ -31,8 +31,6 @@ type CatalogItem = {
   name: string;
   base_price: number;
   is_active: boolean;
-  category_type?: string;
-  category_title?: string;
 };
 
 type LocalGame = {
@@ -52,6 +50,15 @@ type CreationSummary = {
   failed: Array<{ productCode: string; message: string }>;
 };
 
+const gameAliases: Array<[string, string[]]> = [
+  ["free fire", ["free fire", "freefire", "ff"]],
+  ["mobile legends", ["mobile legends", "mlbb"]],
+  ["pubg mobile", ["pubg mobile", "pubgm"]],
+  ["call of duty", ["call of duty", "codm"]],
+  ["honor of kings", ["honor of kings", "hok"]],
+  ["arena of valor", ["arena of valor", "aov"]],
+  ["genshin impact", ["genshin impact", "genshin"]],
+];
 
 const normaliseSearchText = (value?: string) =>
   (value || "")
@@ -61,6 +68,31 @@ const normaliseSearchText = (value?: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+const uniqueTerms = (terms: string[]) =>
+  Array.from(new Set(terms.map(normaliseSearchText).filter((term) => term.length >= 2)));
+
+const topupKuyTermsForGame = (game?: LocalGame) => {
+  if (!game) return [];
+
+  const mappedTerms = (game.game_providers || [])
+    .filter((mapping) => normaliseSearchText(mapping.provider_code) === "topupkuy")
+    .flatMap((mapping) => (mapping.provider_category_id || "").split(/[,|\n]/));
+  const identity = normaliseSearchText(`${game.name} ${game.slug || ""} ${game.code || ""}`);
+  const aliases = gameAliases.flatMap(([name, values]) => identity.includes(name) ? values : []);
+
+  return uniqueTerms([game.name, game.slug || "", game.code || "", ...mappedTerms, ...aliases]);
+};
+
+const productMatchesTerm = (product: CatalogItem, term: string) => {
+  const source = normaliseSearchText(`${product.name} ${product.product_code}`);
+  if (!source) return false;
+
+  // Singkatan seperti FF/HoK hanya boleh cocok sebagai kata utuh agar tidak
+  // mengikutkan produk lain secara tidak sengaja.
+  if (term.length <= 3) return source.split(" ").includes(term);
+
+  return source.includes(term) || source.replaceAll(" ", "").includes(term.replaceAll(" ", ""));
+};
 
 const errorMessage = (error: any) =>
   error?.response?.data?.message || error?.message || "Terjadi kesalahan yang tidak diketahui";
@@ -75,7 +107,6 @@ const formatRupiah = (value?: number) =>
 export default function TopupKuyPage() {
   const [search, setSearch] = useState("");
   const [copiedCode, setCopiedCode] = useState("");
-  const [category, setCategory] = useState("");
   const [gameId, setGameId] = useState("");
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
   const [isCreatingNominals, setIsCreatingNominals] = useState(false);
@@ -94,40 +125,18 @@ export default function TopupKuyPage() {
   const { permissions, isSuperAdmin, isLoading: permissionsLoading } = useMyPermissions();
   const canReadGames = isSuperAdmin || permissions?.includes("games") === true;
   const canManageNominals = isSuperAdmin || permissions?.includes("nominals") === true;
-  const { data: games, mutate: refreshGames } = useSWR<LocalGame[]>(canReadGames ? "/admin/games?limit=500" : null, fetcher);
+  const { data: games } = useSWR<LocalGame[]>(canReadGames ? "/admin/games?limit=500" : null, fetcher);
+  const { data: providers } = useSWR<any[]>("/admin/providers", fetcher);
+  const selectedGame = games?.find((game) => String(game.id) === gameId);
+  const selectedGameTerms = useMemo(() => topupKuyTermsForGame(selectedGame), [selectedGame]);
 
-const categories = useMemo(() => {
-  const counts = new Map<string, number>();
-  (products || []).forEach((p) => {
-    if (p.category_type !== "game" || !p.category_title) return;
-    counts.set(p.category_title, (counts.get(p.category_title) || 0) + 1);
-  });
-  return Array.from(counts, ([title, count]) => ({ title, count }))
-    .sort((a, b) => a.title.localeCompare(b.title));
-}, [products]);
-
-const matchedGame = useMemo(() => {
-  if (!category) return undefined;
-  const key = normaliseSearchText(category);
-  return games?.find((game) =>
-    normaliseSearchText(game.name) === key ||
-    (game.game_providers || []).some((m) =>
-      normaliseSearchText(m.provider_code) === "topupkuy" &&
-      (m.provider_category_id || "").split(/[,|\n]/).some((t) => normaliseSearchText(t) === key)
-    )
-  );
-}, [category, games]);
-
-const targetGameId = gameId || (matchedGame ? String(matchedGame.id) : "");
-const selectedGame = games?.find((game) => String(game.id) === targetGameId);
-
-const filteredProducts = useMemo(() => {
-  const query = search.trim().toLowerCase();
-  return (products || []).filter((product) =>
-    (!query || `${product.name} ${product.product_code}`.toLowerCase().includes(query)) &&
-    (!category || product.category_title === category)
-  );
-}, [products, search, category]);
+  const filteredProducts = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return (products || []).filter((product) =>
+      (!query || `${product.name} ${product.product_code}`.toLowerCase().includes(query)) &&
+      (!selectedGame || selectedGameTerms.some((term) => productMatchesTerm(product, term)))
+    );
+  }, [products, search, selectedGame, selectedGameTerms]);
 
   const toggleProduct = (code: string) => setSelectedCodes((current) => current.includes(code) ? current.filter((item) => item !== code) : [...current, code]);
   const toggleAllProducts = () => setSelectedCodes((current) => {
@@ -139,27 +148,39 @@ const filteredProducts = useMemo(() => {
   });
   const createNominals = async () => {
     if (!canManageNominals) return alert("Akun ini belum memiliki izin Nominals & Prices untuk membuat nominal.");
-    if (!category || selectedCodes.length === 0) return;
+    if (!gameId || selectedCodes.length === 0) return;
+    const provider = providers?.find((item: any) => String(item.code).toUpperCase() === "TOPUPKUY");
+    if (!provider) return alert("Provider TopupKuy belum tersedia. Atur dahulu pada Providers Center.");
+    if (!provider.is_active) return alert("Provider TopupKuy masih nonaktif. Aktifkan dahulu pada Providers Center.");
     setIsCreatingNominals(true);
     setCreationSummary(null);
     try {
-      const res = await api.post("/admin/topupkuy/nominals/bulk", {
-        product_codes: selectedCodes,
-        game_id: targetGameId ? Number(targetGameId) : null,
-      });
-      const s = res.data?.data;
-      const failed = (s.failed || []).map((f: any) => ({ productCode: f.product_code, message: f.message }));
-      setCreationSummary({ created: s.created, skipped: s.skipped, failed });
-      setSelectedCodes(failed.map((f: any) => f.productCode)); // yang gagal tetap terpilih
-      if (s.game_created) refreshGames();
+      const items = (products || []).filter((item) => selectedCodes.includes(item.product_code));
+      const existingResponse = await api.get(`/admin/nominals?limit=5000&game_id=${gameId}&provider_id=${provider.id}`);
+      const existingCodes = new Set((existingResponse.data?.data || []).map((item: any) => item.provider_product_code));
+      const newItems = items.filter((item) => !existingCodes.has(item.product_code));
+      const results = await Promise.all(newItems.map(async (item) => {
+        try {
+          await api.post("/admin/nominals", {
+            game_id: Number(gameId), provider_id: provider.id, name: item.name, base_price: item.base_price,
+            provider_product_code: item.product_code, seller_product_code: item.product_code,
+            is_active: item.is_active,
+          });
+          return { item, error: null };
+        } catch (error) {
+          return { item, error: errorMessage(error) };
+        }
+      }));
+      const failed = results
+        .filter((result) => result.error)
+        .map((result) => ({ productCode: result.item.product_code, message: result.error || "Gagal dibuat" }));
+      const created = results.length - failed.length;
+      setCreationSummary({ created, skipped: items.length - newItems.length, failed });
+      // SKU yang gagal tetap terpilih sehingga bisa dicoba ulang setelah masalahnya diperbaiki.
+      setSelectedCodes(failed.map((item) => item.productCode));
     } catch (error: any) {
-      setCreationSummary({
-        created: 0, skipped: 0,
-        failed: selectedCodes.map((productCode) => ({ productCode, message: errorMessage(error) })),
-      });
-    } finally {
-      setIsCreatingNominals(false);
-    }
+      setCreationSummary({ created: 0, skipped: 0, failed: selectedCodes.map((productCode) => ({ productCode, message: errorMessage(error) })) });
+    } finally { setIsCreatingNominals(false); }
   };
 
   const copyCode = async (code: string) => {
@@ -219,7 +240,7 @@ const filteredProducts = useMemo(() => {
 
       <div className="rounded-2xl border border-indigo-500/20 bg-indigo-950/20 p-4 text-xs">
         <p className="font-semibold text-slate-100">SKU TopupKuy langsung memakai Product Code.</p>
-        <p className="mt-1 text-slate-300">Pilih kategori TopupKuy untuk menyaring produk. Game lokal dicocokkan otomatis berdasarkan nama; jika belum ada, game baru dibuat dalam keadaan nonaktif. Pilih produk lalu buat nominal sekaligus dengan SKU dan harga modal TopupKuy.</p>
+        <p className="mt-1 text-slate-300">Pilih game lokal untuk menyaring produk berdasarkan nama, slug, kode, dan mapping TopupKuy. Pilih produk untuk membuat nominal sekaligus dengan SKU serta harga modal TopupKuy.</p>
       </div>
 
       {!permissionsLoading && (!canReadGames || !canManageNominals) && (
@@ -236,25 +257,8 @@ const filteredProducts = useMemo(() => {
             <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-400">{filteredProducts.length} produk</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            <select
-              value={category}
-              onChange={(e) => { setCategory(e.target.value); setGameId(""); setSelectedCodes([]); setCreationSummary(null); }}
-              className="max-w-[200px] rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 outline-none focus:border-indigo-500"
-            >
-              <option value="">Semua kategori</option>
-              {categories.map((c) => <option key={c.title} value={c.title}>{c.title} ({c.count})</option>)}
-            </select>
-
-            <select
-              value={gameId}
-              disabled={!canReadGames || !category}
-              onChange={(e) => setGameId(e.target.value)}
-              className="max-w-[190px] rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 outline-none focus:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <option value="">
-                {matchedGame ? `Otomatis: ${matchedGame.name}` : "Otomatis: buat game baru"}
-              </option>
-              {games?.map((game) => <option key={game.id} value={game.id}>{game.name}</option>)}
+            <select value={gameId} disabled={!canReadGames} onChange={(event) => { setGameId(event.target.value); setSelectedCodes([]); setCreationSummary(null); }} className="max-w-[190px] rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 outline-none focus:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-50">
+              <option value="">{canReadGames ? "Filter game lokal" : "Izin Games diperlukan"}</option>{games?.map((game) => <option key={game.id} value={game.id}>{game.name}</option>)}
             </select>
             <div className="relative w-full sm:w-72">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" />
@@ -266,28 +270,13 @@ const filteredProducts = useMemo(() => {
           </div>
         </div>
 
-
-        {selectedCodes.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3">
-            <span className="text-xs font-semibold text-indigo-200">
-              {selectedCodes.length} produk dipilih
-              {category
-                ? ` · ${
-                    selectedGame
-                      ? `ke game "${selectedGame.name}"`
-                      : `akan membuat game baru "${category}" (nonaktif)`
-                  }`
-                : " · pilih kategori dahulu"}
-            </span>
-            <button
-              onClick={createNominals}
-              disabled={!category || !canManageNominals || isCreatingNominals}
-              className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-            >
-              {isCreatingNominals ? "Membuat nominal..." : "Buat Nominal Terpilih"}
-            </button>
+        {selectedGame && selectedGameTerms.length === 0 && (
+          <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            Game ini belum memiliki kata kunci untuk TopupKuy. Tambahkan mapping kategori TopupKuy pada game agar filter lebih akurat.
           </div>
         )}
+
+        {selectedCodes.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3"><span className="text-xs font-semibold text-indigo-200">{selectedCodes.length} produk dipilih{selectedGame ? ` untuk ${selectedGame.name}` : ""}</span><button onClick={createNominals} disabled={!gameId || !canManageNominals || isCreatingNominals} className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">{isCreatingNominals ? "Membuat nominal..." : "Buat Nominal Terpilih"}</button></div>}
 
         {creationSummary && (
           <div className={creationSummary.failed.length > 0 ? "mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100" : "mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"}>
