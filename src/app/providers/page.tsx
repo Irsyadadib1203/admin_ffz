@@ -472,7 +472,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
       } catch {
         // fallback
       }
-      } else if (code === "VOCA") {
+      } else if (code === "VOCA" || code === "VOCAGAME") {
       try {
         const res = await api.get("/admin/providers/voca");
         const data: VocaSettings = res.data.data;
@@ -1812,7 +1812,7 @@ const saveKiosgamer = async () => {
             )}
 
             {/* VOCA MODAL CONTENT */}
-            {selected.code.toUpperCase() === "VOCA" && (
+            {["VOCA", "VOCAGAME"].includes(selected.code.toUpperCase()) && (
               <div className="space-y-4 text-xs">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
@@ -1880,6 +1880,7 @@ const saveKiosgamer = async () => {
               selected.code.toUpperCase() !== "ASMARKET" &&
               selected.code.toUpperCase() !== "TOPUPKUY" &&
               selected.code.toUpperCase() !== "VOCA" &&
+              selected.code.toUpperCase() !== "VOCAGAME" &&
               selected.code.toUpperCase() !== "EXCELLSTORE" &&
               selected.code.toUpperCase() !== "VEXAGAME" &&
               selected.code.toUpperCase() !== "SIPAS" &&
