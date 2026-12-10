@@ -61,16 +61,6 @@ const normaliseSearchText = (value?: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-// The API has used both "game" and "games" for this field.  Keep the
-// display filter tolerant of casing and separator changes, while still not
-// offering voucher/pulsa categories to the nominal-game workflow.
-const isGameCategory = (value?: string) => {
-  const type = normaliseSearchText(value).replaceAll(" ", "");
-  return type === "game" || type === "games" || type === "gametopup" || type === "topupgame";
-};
-
-const categoryKey = (value?: string) => normaliseSearchText(value);
-
 
 const errorMessage = (error: any) =>
   error?.response?.data?.message || error?.message || "Terjadi kesalahan yang tidak diketahui";
@@ -106,32 +96,24 @@ export default function TopupKuyPage() {
   const canManageNominals = isSuperAdmin || permissions?.includes("nominals") === true;
   const { data: games, mutate: refreshGames } = useSWR<LocalGame[]>(canReadGames ? "/admin/games?limit=500" : null, fetcher);
 
-  const categories = useMemo(() => {
-  const counts = new Map<string, { title: string; count: number }>();
+const categories = useMemo(() => {
+  const counts = new Map<string, number>();
   (products || []).forEach((p) => {
-    const key = categoryKey(p.category_title);
-    if (!isGameCategory(p.category_type) || !key) return;
-    const current = counts.get(key);
-    counts.set(key, {
-      // Retain the upstream spelling for the UI, but use its normalized key
-      // for grouping and filtering. This fixes categories that only differ by
-      // capitalization or extra whitespace.
-      title: current?.title || p.category_title!.trim(),
-      count: (current?.count || 0) + 1,
-    });
+    if (p.category_type !== "game" || !p.category_title) return;
+    counts.set(p.category_title, (counts.get(p.category_title) || 0) + 1);
   });
-  return Array.from(counts, ([key, category]) => ({ key, ...category }))
+  return Array.from(counts, ([title, count]) => ({ title, count }))
     .sort((a, b) => a.title.localeCompare(b.title));
 }, [products]);
 
 const matchedGame = useMemo(() => {
   if (!category) return undefined;
-  const key = category;
+  const key = normaliseSearchText(category);
   return games?.find((game) =>
-    categoryKey(game.name) === key ||
+    normaliseSearchText(game.name) === key ||
     (game.game_providers || []).some((m) =>
       normaliseSearchText(m.provider_code) === "topupkuy" &&
-      (m.provider_category_id || "").split(/[,;|\n]/).some((t) => categoryKey(t) === key)
+      (m.provider_category_id || "").split(/[,|\n]/).some((t) => normaliseSearchText(t) === key)
     )
   );
 }, [category, games]);
@@ -140,10 +122,10 @@ const targetGameId = gameId || (matchedGame ? String(matchedGame.id) : "");
 const selectedGame = games?.find((game) => String(game.id) === targetGameId);
 
 const filteredProducts = useMemo(() => {
-  const query = normaliseSearchText(search);
+  const query = search.trim().toLowerCase();
   return (products || []).filter((product) =>
-    (!query || normaliseSearchText(`${product.name} ${product.product_code}`).includes(query)) &&
-    (!category || categoryKey(product.category_title) === category)
+    (!query || `${product.name} ${product.product_code}`.toLowerCase().includes(query)) &&
+    (!category || product.category_title === category)
   );
 }, [products, search, category]);
 
@@ -224,11 +206,6 @@ const filteredProducts = useMemo(() => {
               <div className="font-mono text-sm font-bold text-slate-100">
                 {statusLoading ? "Memuat..." : status?.balance == null ? "-" : formatRupiah(status.balance)}
               </div>
-              {status?.balance_err && (
-                <div className="mt-0.5 max-w-56 truncate text-[10px] text-amber-400" title={status.balance_err}>
-                  Saldo tidak tersedia: {status.balance_err}
-                </div>
-              )}
             </div>
             <button onClick={() => refreshStatus()} disabled={statusLoading} title="Perbarui saldo" className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-40">
               <RefreshCw className={`h-3.5 w-3.5 ${statusLoading ? "animate-spin" : ""}`} />
@@ -265,7 +242,7 @@ const filteredProducts = useMemo(() => {
               className="max-w-[200px] rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 outline-none focus:border-indigo-500"
             >
               <option value="">Semua kategori</option>
-              {categories.map((c) => <option key={c.key} value={c.key}>{c.title} ({c.count})</option>)}
+              {categories.map((c) => <option key={c.title} value={c.title}>{c.title} ({c.count})</option>)}
             </select>
 
             <select
@@ -298,7 +275,7 @@ const filteredProducts = useMemo(() => {
                 ? ` · ${
                     selectedGame
                       ? `ke game "${selectedGame.name}"`
-                      : `akan membuat game baru "${categories.find((item) => item.key === category)?.title || category}" (nonaktif)`
+                      : `akan membuat game baru "${category}" (nonaktif)`
                   }`
                 : " · pilih kategori dahulu"}
             </span>
@@ -326,10 +303,7 @@ const filteredProducts = useMemo(() => {
         )}
 
         {productsError ? (
-          <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-5 text-center text-xs text-rose-300">
-            <p>Gagal memuat katalog TopupKuy.</p>
-            <p className="mt-1 text-rose-200">{errorMessage(productsError)}</p>
-          </div>
+          <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-5 text-center text-xs text-rose-300">Gagal memuat katalog. Pastikan API Key dan URL TopupKuy sudah benar.</div>
         ) : productsLoading ? (
           <div className="py-16 text-center text-xs text-slate-500"><RefreshCw className="mx-auto mb-2 h-5 w-5 animate-spin text-indigo-400" />Memuat katalog TopupKuy...</div>
         ) : filteredProducts.length === 0 ? (
