@@ -405,7 +405,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
       } catch {
         // fallback
       }
-      } else if (code === "EXCELLENTSTORE" || code === "MUMTAZSHOP") {
+      } else if (code === "EXCELLENT" || code === "MUMTAZSHOP") {
       try {
         const res = await api.get(`/admin/providers/${code.toLowerCase()}`);
         const data: ExcellentStoreSettings = res.data.data;
@@ -460,7 +460,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
       } catch {
         // fallback
       }
-       } else if (code === "SIPAS") {
+       } else if (code === "sipastk") {
       try {
         const res = await api.get("/admin/providers/sipas");
         const data: SIPASSettings = res.data.data;
@@ -559,7 +559,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
     setSaving(true);
     setNotice("");
     try {
-      const code = (selected?.code || "EXCELLENTSTORE").toLowerCase();
+      const code = (selected?.code || "EXCELLENT").toLowerCase();
       await api.put(`/admin/providers/${code}`, {
         name,
         base_url: baseURL,
@@ -1390,7 +1390,7 @@ const saveKiosgamer = async () => {
             )}
 
             {/* EXCELLENTSTORE MODAL CONTENT */}
-           {["EXCELLENTSTORE", "MUMTAZSHOP"].includes(selected.code.toUpperCase()) && (
+           {["EXCELLENT", "MUMTAZSHOP"].includes(selected.code.toUpperCase()) && (
               <div className="space-y-4 text-xs">
                 <div><label className="block text-slate-300 font-medium mb-1">Nama Provider</label><input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100" /></div>
                 <div><label className="block text-slate-300 font-medium mb-1">Base URL {selected.name}</label><input type="url" value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder="https://.../api/v1" className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-slate-100" /></div>
@@ -1696,7 +1696,7 @@ const saveKiosgamer = async () => {
             )}
 
             {/* SIPAS MODAL CONTENT */}
-            {selected.code.toUpperCase() === "SIPAS" && (
+            {selected.code.toUpperCase() === "sipastk" && (
               <div className="space-y-4 text-xs">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
@@ -1873,7 +1873,7 @@ const saveKiosgamer = async () => {
             {selected.code.toUpperCase() !== "DIGIFLAZZ" &&
               selected.code.toUpperCase() !== "KIOSGAMER" &&
               selected.code.toUpperCase() !== "FFZSTORE" &&
-              selected.code.toUpperCase() !== "EXCELLENTSTORE" && 
+              selected.code.toUpperCase() !== "EXCELLENT" && 
               selected.code.toUpperCase() !== "MUMTAZSHOP" &&
               selected.code.toUpperCase() !== "BOSTGAME" &&
               selected.code.toUpperCase() !== "ONOYSTORE" &&
@@ -1884,6 +1884,7 @@ const saveKiosgamer = async () => {
               selected.code.toUpperCase() !== "EXCELLSTORE" &&
               selected.code.toUpperCase() !== "VEXAGAME" &&
               selected.code.toUpperCase() !== "SIPAS" &&
+              selected.code.toUpperCase() !== "sipastk" &&
               selected.code.toUpperCase() !== "IDV" && (   
                 <div className="space-y-4 text-xs">
                   <div>
