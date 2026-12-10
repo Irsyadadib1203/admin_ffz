@@ -460,7 +460,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
       } catch {
         // fallback
       }
-       } else if (code === "sipastk") {
+       } else if (code === "SIPASTK") {
       try {
         const res = await api.get("/admin/providers/sipas");
         const data: SIPASSettings = res.data.data;
@@ -1696,7 +1696,7 @@ const saveKiosgamer = async () => {
             )}
 
             {/* SIPAS MODAL CONTENT */}
-            {selected.code.toUpperCase() === "sipastk" && (
+            {selected.code.toUpperCase() === "SIPASTK" && (
               <div className="space-y-4 text-xs">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
@@ -1884,7 +1884,7 @@ const saveKiosgamer = async () => {
               selected.code.toUpperCase() !== "EXCELLSTORE" &&
               selected.code.toUpperCase() !== "VEXAGAME" &&
               selected.code.toUpperCase() !== "SIPAS" &&
-              selected.code.toUpperCase() !== "sipastk" &&
+              selected.code.toUpperCase() !== "SIPASTK" &&
               selected.code.toUpperCase() !== "IDV" && (   
                 <div className="space-y-4 text-xs">
                   <div>
