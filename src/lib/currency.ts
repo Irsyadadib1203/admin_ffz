@@ -132,3 +132,18 @@ export function formatNativeAmount(val?: number, info?: ResolvedCurrency | null)
   });
   return `${formatted} ${info.symbol || info.code}`;
 }
+
+/**
+ * Menerapkan rate khusus SKU (provider_products.rate_override) di atas kurs
+ * mata uang provider. Diabaikan untuk IDR dan nilai tidak valid, sama dengan backend.
+ */
+export function withRateOverride(
+  info: ResolvedCurrency,
+  override?: number | string | null
+): ResolvedCurrency {
+  if (!info || info.code === "IDR") return info;
+  if (override === null || override === undefined || override === "") return info;
+  const v = Number(override);
+  if (!Number.isFinite(v) || v <= 0) return info;
+  return { ...info, rate_to_idr: v };
+}

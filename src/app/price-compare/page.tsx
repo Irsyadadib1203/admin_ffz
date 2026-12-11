@@ -11,6 +11,7 @@ import {
   formatNativeAmount,
   formatRupiah,
   resolveProviderCurrency,
+  withRateOverride,
 } from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
@@ -69,8 +70,8 @@ export default function PriceComparePage() {
   // Harga + SKU satu nominal untuk satu provider (dikonversi ke IDR sesuai kurs)
   const getCell = (item: any, provider: any): Cell => {
     const providerId = provider.id;
-    const currency = resolveProviderCurrency(provider, currencies);
     const pp = (item.provider_products || []).find((p: any) => p.provider_id === providerId);
+    const currency = withRateOverride(resolveProviderCurrency(provider, currencies), pp?.rate_override);
     if (pp && pp.cost_price != null && Number(pp.cost_price) > 0) {
       const nativePrice = Number(pp.cost_price);
       const idrPrice = convertToIDR(nativePrice, currency.rate_to_idr);

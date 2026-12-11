@@ -29,21 +29,24 @@ import {
   convertToIDR,
   formatNativeAmount,
   resolveProviderCurrency,
+  withRateOverride,
 } from "@/lib/currency";
 import ConfirmModal from "@/components/ConfirmModal";
+import BulkRateModal from "@/components/BulkRateModal";
 import Pagination from "@/components/Pagination";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 const paginatedFetcher = (url: string) => api.get(url).then((res) => res.data);
-type PPEdit = { product_code: string; cost_price: string; auto_sync_price: boolean };
-const EMPTY_PP: PPEdit = { product_code: "", cost_price: "", auto_sync_price: true };
+type PPEdit = { product_code: string; cost_price: string; auto_sync_price: boolean; rate_override: string };
+const EMPTY_PP: PPEdit = { product_code: "", cost_price: "", auto_sync_price: true, rate_override: "" };
 
 const ppEqual = (a?: PPEdit, b?: PPEdit) => {
   const x = a || EMPTY_PP, y = b || EMPTY_PP;
   return (
     x.product_code.trim() === y.product_code.trim() &&
     x.cost_price === y.cost_price &&
-    x.auto_sync_price === y.auto_sync_price
+    x.auto_sync_price === y.auto_sync_price &&
+    x.rate_override.trim() === y.rate_override.trim()
   );
 };
 
@@ -55,6 +58,7 @@ const buildEdits = (item: any): Record<number, PPEdit> => {
         product_code: pp.product_code || "",
         cost_price: pp.cost_price != null ? String(pp.cost_price) : "",
         auto_sync_price: pp.auto_sync_price !== false,
+        rate_override: pp.rate_override != null ? String(pp.rate_override) : "",
       };
     });
   }
@@ -134,6 +138,7 @@ export default function NominalsPage() {
   const [bulkSkuProviderId, setBulkSkuProviderId] = useState<number>(0);
   const [bulkSkuEdits, setBulkSkuEdits] = useState<Record<number, { product_code: string; cost_price: string }>>({});
   const [isSavingBulkSku, setIsSavingBulkSku] = useState(false);
+  const [isBulkRateOpen, setIsBulkRateOpen] = useState(false);
 
   // Switch Provider Result Modal state
   const [switchResult, setSwitchResult] = useState<{
@@ -225,10 +230,10 @@ export default function NominalsPage() {
     const activeId = item?.provider_id || item?.provider?.id || 0;
     const prov =
       providers?.find((p: any) => p.id === activeId) || item?.provider || null;
-    const info = resolveProviderCurrency(prov, currencies);
     const activePP = Array.isArray(item?.provider_products)
       ? item.provider_products.find((pp: any) => pp.provider_id === activeId)
       : null;
+    const info = withRateOverride(resolveProviderCurrency(prov, currencies), activePP?.rate_override);
 
     if (info.code !== "IDR") {
       const nativeCost =
@@ -314,6 +319,13 @@ export default function NominalsPage() {
         return `Provider ${name}: isi SKU dulu sebelum mengubah harga modal / auto-sync.`;
       }
     }
+    for (const id of changedProviderIds) {
+      const r = (providerProductEdits[id]?.rate_override || "").trim();
+      if (r !== "" && !(Number.isFinite(parseFloat(r)) && parseFloat(r) > 0)) {
+        const name = providers?.find((p: any) => p.id === id)?.name ?? `#${id}`;
+        return `Provider ${name}: Rate Khusus harus angka lebih besar dari 0, atau kosongkan.`;
+      }
+    }
     if (formData.cutoff_enabled) {
       const s = parseClockMinutes(formData.cutoff_start);
       const e = parseClockMinutes(formData.cutoff_end);
@@ -345,12 +357,19 @@ export default function NominalsPage() {
     changedProviderIds
       .map((id) => {
         const v = providerProductEdits[id] || EMPTY_PP;
-        return {
+        const entry: any = {
           provider_id: id,
           product_code: v.product_code.trim(),
           cost_price: v.cost_price !== "" ? parseFloat(v.cost_price) : null,
           auto_sync_price: v.auto_sync_price,
         };
+        const rateStr = v.rate_override.trim();
+        if (rateStr !== "") {
+          entry.rate_override = parseFloat(rateStr);
+        } else if ((initialPP[id]?.rate_override || "").trim() !== "") {
+          entry.clear_rate_override = true; // sebelumnya terisi, sekarang dikosongkan
+        }
+        return entry;
       })
       .filter((e) => e.product_code !== "");
 
@@ -437,7 +456,10 @@ export default function NominalsPage() {
         // Harga modal provider aktif (kalau diisi) dikonversi ke IDR jadi modal dasar
         const activeCost = parseFloat(providerProductEdits[formData.provider_id]?.cost_price || "");
         const activeProv = providers?.find((p: any) => p.id === formData.provider_id);
-        const activeInfo = resolveProviderCurrency(activeProv, currencies);
+        const activeInfo = withRateOverride(
+          resolveProviderCurrency(activeProv, currencies),
+          providerProductEdits[formData.provider_id]?.rate_override
+        );
         const data = activeCost > 0
           ? { ...formData, base_price: convertToIDR(activeCost, activeInfo.rate_to_idr) }
           : formData;
@@ -679,6 +701,12 @@ export default function NominalsPage() {
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-500/10 hover:bg-violet-500/20 text-violet-300 border border-violet-500/30 text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Edit2 className="w-3.5 h-3.5" /> Edit Bulk SKU ({selectedIds.length})
+          </button>
+          <button
+            onClick={() => setIsBulkRateOpen(true)}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition-all"
+          >
+            <Layers className="w-3.5 h-3.5" /> Atur Rate Massal
           </button>
 
           {/* Create Nominal Button */}
@@ -1226,7 +1254,9 @@ export default function NominalsPage() {
                             </div>
                             <div>
                               {(() => {
-                                const provCurrency = resolveProviderCurrency(prov, currencies);
+                                const baseCurrency = resolveProviderCurrency(prov, currencies);
+                                const provCurrency = withRateOverride(baseCurrency, ppEdit.rate_override);
+                                const hasOverride = provCurrency.rate_to_idr !== baseCurrency.rate_to_idr;
                                 const parsedCost = parseFloat(ppEdit.cost_price || "");
                                 const convertedIDR =
                                   !Number.isNaN(parsedCost) && parsedCost > 0
@@ -1250,9 +1280,31 @@ export default function NominalsPage() {
                                       }
                                       className="w-full bg-slate-900 border border-slate-700 rounded-lg py-1.5 px-2.5 text-emerald-300 focus:outline-none focus:border-emerald-500 font-mono text-xs"
                                     />
+                                    {provCurrency.code !== "IDR" && (
+                                      <div className="mt-1.5">
+                                        <label className="block text-[10px] text-slate-400 mb-1">
+                                          Rate Khusus (opsional)
+                                        </label>
+                                        <input
+                                          type="number"
+                                          step="any"
+                                          min="0"
+                                          placeholder={`kosong = ikut kurs ${baseCurrency.rate_to_idr}`}
+                                          value={ppEdit.rate_override}
+                                          onChange={(e) =>
+                                            setProviderProductEdits((prev) => ({
+                                              ...prev,
+                                              [prov.id]: { ...(prev[prov.id] || EMPTY_PP), rate_override: e.target.value },
+                                            }))
+                                          }
+                                          className="w-full bg-slate-900 border border-slate-700 rounded-lg py-1.5 px-2.5 text-amber-300 focus:outline-none focus:border-amber-500 font-mono text-xs"
+                                        />
+                                      </div>
+                                    )}
                                     {provCurrency.code !== "IDR" && convertedIDR > 0 && (
                                       <p className="text-[10px] text-amber-300/90 font-mono mt-1">
-                                        ≈ {formatRupiah(convertedIDR)} (kurs {provCurrency.rate_to_idr})
+                                        ≈ {formatRupiah(convertedIDR)} (kurs {provCurrency.rate_to_idr}
+                                        {hasOverride ? ", rate khusus" : ""})
                                       </p>
                                     )}
                                   </>
@@ -1282,7 +1334,10 @@ export default function NominalsPage() {
                         const activeProv =
                           providers?.find((p: any) => p.id === formData.provider_id) ||
                           editingNominal.provider;
-                        const activeInfo = resolveProviderCurrency(activeProv, currencies);
+                          const activeInfo = withRateOverride(
+                          resolveProviderCurrency(activeProv, currencies),
+                          providerProductEdits[formData.provider_id]?.rate_override
+                        );
                         const ppCost = parseFloat(
                           providerProductEdits[formData.provider_id]?.cost_price || ""
                         );
@@ -1438,7 +1493,17 @@ export default function NominalsPage() {
           </div>,
           document.body
         )}
-
+      {isBulkRateOpen && (
+        <BulkRateModal
+          providers={Array.isArray(providers) ? providers : []}
+          games={sortedGames}
+          currencies={currencies}
+          selectedIds={selectedIds}
+          defaultGameId={selectedGame ? parseInt(selectedGame) : undefined}
+          onClose={() => setIsBulkRateOpen(false)}
+          onDone={() => mutate()}
+        />
+      )}
       {/* Modal Edit Bulk SKU */}
       {isBulkSkuOpen && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => !isSavingBulkSku && setIsBulkSkuOpen(false)}>
