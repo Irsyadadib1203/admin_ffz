@@ -145,6 +145,16 @@ export default function TransactionsPage() {
   const [nominalFilter, setNominalFilter] = useState("");
   const [startDate, setStartDate] = useState(todayLocal);
   const [endDate, setEndDate] = useState(todayLocal);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("tx_auto_refresh");
+    if (saved !== null) setAutoRefresh(saved === "1");
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("tx_auto_refresh", autoRefresh ? "1" : "0");
+  }, [autoRefresh]);
 
   // Response Provider Modal State
   const [responseModal, setResponseModal] = useState<{
@@ -277,7 +287,7 @@ export default function TransactionsPage() {
   const { data: resData, mutate, isLoading } = useSWR(
     `/admin/transactions?${queryParams.toString()}`,
     paginatedFetcher,
-    { refreshInterval: 10000 }
+    { refreshInterval: autoRefresh ? 10000 : 0 }
   );
 
   const transactions = Array.isArray(resData?.data) ? resData.data : [];
@@ -406,7 +416,7 @@ const canCheckStatus = (tx?: any) => {
   const { data: providerStats, mutate: refreshProviderStats } = useSWR(
     "/admin/transactions/provider-stats",
     (u: string) => api.get(u).then((r) => r.data.data),
-    { refreshInterval: 10000 }
+    { refreshInterval: autoRefresh ? 10000 : 0 }
   );
 
   // Daftar game untuk dropdown filter (diurutkan berdasarkan nama)
@@ -694,6 +704,32 @@ const providerStatusClass = (status?: string) => {
             title="Refresh Data"
           >
             <RefreshCw className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAutoRefresh((v) => !v)}
+            role="switch"
+            aria-checked={autoRefresh}
+            title={autoRefresh ? "Auto refresh aktif (10 detik). Klik untuk mematikan" : "Auto refresh mati. Klik untuk menyalakan"}
+            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+              autoRefresh
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                : "bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800"
+            }`}
+          >
+            <span
+              className={`relative inline-block w-7 h-4 rounded-full transition-colors ${
+                autoRefresh ? "bg-emerald-500" : "bg-slate-700"
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white transition-transform ${
+                  autoRefresh ? "translate-x-3" : "translate-x-0"
+                }`}
+              />
+            </span>
+            Auto Refresh
           </button>
 
           <button
