@@ -26,6 +26,7 @@ const pathToResourceMap: Record<string, string> = {
   "/topupkuy": "settings",
   "/roles": "roles",
   "/redeem-center/idv": "settings",
+  "/manual-order": "manual_orders",
 };
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {

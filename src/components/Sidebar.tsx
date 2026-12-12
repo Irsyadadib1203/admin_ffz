@@ -25,6 +25,7 @@ import {
   ChevronRight,
   Layers,
   Ticket,
+  Send,
 } from "lucide-react";
 import { clearAuthSession, getStoredUser } from "@/lib/auth";
 import { useMyPermissions } from "@/lib/permissions";
@@ -51,6 +52,7 @@ const allNavItems: NavItem[] = [
   { name: "Nominals & Prices", href: "/nominals", icon: Tags, resource: "nominals" },
   { name: "Perbandingan Harga", href: "/price-compare", icon: Scale, resource: "nominals" },
   { name: "Provider", href: "/providers", icon: Zap, resource: "settings" },
+  { name: "Order Manual", href: "/manual-order", icon: Send, resource: "manual_orders" },
   {
     name: "Provider Center",
     icon: Layers,
