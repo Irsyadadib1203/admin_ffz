@@ -83,6 +83,12 @@ const resourceMeta: Record<
     icon: Users,
     category: "Pengguna & Keamanan",
   },
+    manual_orders: {
+    name: "Order Manual ke Provider",
+    description: "Mengirim order langsung ke provider dengan kode produk bebas (single/bulk). Memakai saldo provider.",
+    icon: Zap,
+    category: "Transaksi",
+  },
   balance_adjustment: {
     name: "Penyesuaian Saldo Manual",
     description: "Menambah atau mengurangi saldo user/reseller secara manual (wajib verifikasi 2FA).",

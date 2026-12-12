@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import ManualReferenceSettings from "@/components/ManualReferenceSettings";
 import {
   CurrencyEntry,
   convertToIDR,
@@ -978,6 +979,8 @@ const saveKiosgamer = async () => {
           </div>
         </div>, document.body
       )}
+
+      <ManualReferenceSettings />
 
       {/* Realtime Saldo Control Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-lg">
