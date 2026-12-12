@@ -9,6 +9,7 @@ import {
   CheckCircle2, ExternalLink, Zap, Bot, User,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import ManualOrderFinanceCard from "@/components/ManualOrderFinanceCard";
 import {
   CurrencyEntry,
   convertToIDR,
@@ -713,6 +714,8 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
           })}
         </div>
       </section>
+
+      <ManualOrderFinanceCard date={selectedDate} />
 
       {selectedProviderReport && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onClick={() => setSelectedProviderReport(null)}>
