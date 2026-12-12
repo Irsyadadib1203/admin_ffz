@@ -200,7 +200,8 @@ export default function NominalsPage() {
     isLoading,
   } = useSWR(
     `/admin/nominals?page=${page}&limit=${limit}&game_id=${selectedGame}&provider_id=${selectedProvider}&search=${search}&is_active=${statusFilter}&sort_by=${sortBy}&sort_dir=${sortBy ? sortDir : ""}`,
-    paginatedFetcher
+    paginatedFetcher,
+    { refreshInterval: 60000 }
   );
 
   const nominals = Array.isArray(resData?.data) ? resData.data : [];
