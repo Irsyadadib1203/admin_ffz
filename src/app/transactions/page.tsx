@@ -66,6 +66,11 @@ const todayLocal = () => {
 
 const fmtDateTime = (v?: string | null) => (v ? new Date(v).toLocaleString("id-ID") : "-");
 
+const truncateText = (value?: string | null, max = 10) => {
+  if (!value) return "";
+  return value.length > max ? `${value.slice(0, max)}...` : value;
+};
+
 function CopyButton({ text, title }: { text?: string | null; title?: string }) {
   const [copied, setCopied] = useState(false);
   if (!text || text === "-") return null;
@@ -872,13 +877,13 @@ const providerStatusClass = (status?: string) => {
                         <div className="space-y-1">
                           <div className="flex items-center gap-1">
                             <CopyButton text={orderId} title="Salin Order ID" />
-                            <button
+                           <button
                               type="button"
                               onClick={() => setResponseModal({ isOpen: true, tx, copied: false })}
-                              className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group max-w-[200px] text-left"
-                              title="Klik untuk melihat Request & Response Provider"
+                              className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group text-left"
+                              title={orderId ? `${orderId}\n\nKlik untuk melihat Request & Response Provider` : "Klik untuk melihat Request & Response Provider"}
                             >
-                              <span className="truncate">{orderId || "Lihat Response"}</span>
+                              <span className="whitespace-nowrap">{orderId ? truncateText(orderId, 10) : "Lihat Response"}</span>
                               <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
                             </button>
                           </div>
