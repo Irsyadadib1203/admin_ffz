@@ -26,6 +26,7 @@ import {
   Layers,
   Ticket,
   Send,
+  Activity,
 } from "lucide-react";
 import { clearAuthSession, getStoredUser } from "@/lib/auth";
 import { useMyPermissions } from "@/lib/permissions";
@@ -46,6 +47,7 @@ interface NavItem {
 
 const allNavItems: NavItem[] = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard, resource: "dashboard" },
+  { name: "Monitoring Server", href: "/server", icon: Activity, resource: "server_monitor" },
   { name: "Keuangan", href: "/keuangan", icon: CircleDollarSign, resource: "finance" },
   { name: "Transactions", href: "/transactions", icon: Receipt, resource: "transactions" },
   { name: "Games Catalog", href: "/games", icon: Gamepad2, resource: "games" },

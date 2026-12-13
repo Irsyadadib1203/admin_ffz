@@ -11,6 +11,7 @@ import { useMyPermissions } from "@/lib/permissions";
 
 const pathToResourceMap: Record<string, string> = {
   "/": "dashboard",
+  "/server": "server_monitor",
   "/transactions": "transactions",
   "/games": "games",
   "/nominals": "nominals",

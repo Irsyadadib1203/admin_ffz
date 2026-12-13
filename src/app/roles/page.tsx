@@ -24,6 +24,7 @@ import {
   Settings,
   Sparkles,
   Lock,
+  Activity,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMyPermissions } from "@/lib/permissions";
@@ -129,6 +130,12 @@ const resourceMeta: Record<
     name: "Log Sistem & Pengaturan",
     description: "Melihat riwayat webhook log, log error server, dan konfigurasi sensitif backend.",
     icon: Settings,
+    category: "Sistem & Konfigurasi",
+  },
+  server_monitor: {
+    name: "Monitoring Performa Server",
+    description: "Melihat CPU, RAM, disk, jaringan, DB pool, goroutine, dan heap VPS secara realtime.",
+    icon: Activity,
     category: "Sistem & Konfigurasi",
   },
 };
@@ -250,6 +257,8 @@ export default function RolesManagementPage() {
         docs: true,
         ip_whitelist: false,
         settings: false,
+        manual_orders: false,
+        server_monitor: false,
       },
       operator: {
         dashboard: true,
@@ -267,6 +276,8 @@ export default function RolesManagementPage() {
         ip_whitelist: false,
         payment_methods: false,
         settings: false,
+        manual_orders: false,
+        server_monitor: false,
       },
     });
     setHasChanges(true);
