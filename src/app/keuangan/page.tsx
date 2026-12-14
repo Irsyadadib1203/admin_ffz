@@ -118,9 +118,10 @@ export default function KeuanganPage() {
       onSuccess: () => setLastRefreshedAt(new Date()),
     }
   );
-  const { data: currencies } = useSWR<CurrencyEntry[]>(
-  "/admin/currencies",
-  fetcher
+  const { data: currenciesRaw } = useSWR<CurrencyEntry[]>("/admin/currencies", fetcher);
+const currencies = useMemo(
+  () => (Array.isArray(currenciesRaw) ? currenciesRaw : []),
+  [currenciesRaw]
 );
 
 const currencyForProvider = (p: ProviderBreakdown) =>
@@ -164,7 +165,7 @@ const currencyForProvider = (p: ProviderBreakdown) =>
       if (diff !== 0) return diff;
       const txDiff = (b.total_transactions ?? 0) - (a.total_transactions ?? 0);
       if (txDiff !== 0) return txDiff;
-      return a.provider_name.localeCompare(b.provider_name);
+      return (a.provider_name ?? "").localeCompare(b.provider_name ?? "");
     });
 }, [data?.providers, currencies]);
 

@@ -17,13 +17,15 @@ export default function ManualOrderFinanceCard({ date }: { date?: string }) {
   }>(`/admin/finance/manual-orders${date ? `?date=${date}` : ""}`, fetcher, { refreshInterval: 30000 });
 
   if (!data) return null;
+  const providers = Array.isArray(data.providers) ? data.providers : [];
+
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="font-bold text-white text-sm">Pengeluaran Order Manual</h2>
-        <span className="text-emerald-400 font-black">{formatRupiah(data.total_cost_idr)}</span>
+        <span className="text-emerald-400 font-black">{formatRupiah(data.total_cost_idr ?? 0)}</span>
       </div>
-      {data.success_without_cost > 0 && (
+      {(data.success_without_cost ?? 0) > 0 && (
         <p className="text-[11px] text-amber-300">
           {data.success_without_cost} order sukses belum memiliki harga modal, sehingga belum masuk total.
         </p>
@@ -32,10 +34,10 @@ export default function ManualOrderFinanceCard({ date }: { date?: string }) {
         <thead className="text-slate-400">
           <tr><th className="py-1">Provider</th><th>Sukses</th><th>Gagal</th><th>Proses</th><th className="text-right">Biaya (IDR)</th></tr>
         </thead>
-        <tbody className="divide-y divide-slate-800">
-          {data.providers.length === 0 ? (
+         <tbody className="divide-y divide-slate-800">
+          {providers.length === 0 ? (
             <tr><td colSpan={5} className="py-3 text-center text-slate-500">Tidak ada order manual pada tanggal ini.</td></tr>
-          ) : data.providers.map((r) => (
+          ) : providers.map((r) => (
             <tr key={r.provider_id}>
               <td className="py-1.5 font-semibold text-slate-200">{r.provider_code}</td>
               <td className="text-emerald-400">{r.success}</td>
