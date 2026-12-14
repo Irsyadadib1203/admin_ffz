@@ -20,6 +20,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import Pagination from "@/components/Pagination";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
+const paginatedFetcher = (url: string) => api.get(url).then((res) => res.data);
 
 export default function IPWhitelistPage() {
   const [activeTab, setActiveTab] = useState<"whitelist" | "logs" | "watchlist">("whitelist");
@@ -75,10 +76,12 @@ export default function IPWhitelistPage() {
     "/admin/ip-whitelist",
     fetcher
   );
-  const { data: accessLogs, mutate: refreshLogs } = useSWR(
-    `/admin/ip-logs?ip=${searchIP}`,
-    fetcher
+  const { data: accessLogsRes, mutate: refreshLogs } = useSWR(
+    `/admin/ip-logs?page=${logPage}&limit=${logLimit}&ip=${encodeURIComponent(searchIP)}`,
+    paginatedFetcher
   );
+  const accessLogs = Array.isArray(accessLogsRes?.data) ? accessLogsRes.data : [];
+  const totalAccessLogs: number = accessLogsRes?.meta?.total ?? accessLogs.length;
   const { data: watchlist, mutate: refreshWatchlist } = useSWR(
     "/admin/watchlist",
     fetcher
@@ -409,10 +412,8 @@ export default function IPWhitelistPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {accessLogs && accessLogs.length > 0 ? (
-                  accessLogs
-                    .slice((logPage - 1) * logLimit, logPage * logLimit)
-                    .map((log: any) => (
+                {accessLogs.length > 0 ? (
+                  accessLogs.map((log: any) => (
                     <tr key={log.id} className="hover:bg-slate-800/20 transition-colors">
                       <td className="py-3.5 px-5 text-slate-400 whitespace-nowrap">
                         {new Date(log.created_at).toLocaleString("id-ID")}
@@ -456,10 +457,13 @@ export default function IPWhitelistPage() {
             {/* Dynamic Pagination */}
             <Pagination
               currentPage={logPage}
-              totalItems={Array.isArray(accessLogs) ? accessLogs.length : 0}
+              totalItems={totalAccessLogs}
               limit={logLimit}
               onPageChange={setLogPage}
-              onLimitChange={setLogLimit}
+              onLimitChange={(newLimit) => {
+                setLogLimit(newLimit);
+                setLogPage(1);
+              }}
             />
           </div>
         </div>

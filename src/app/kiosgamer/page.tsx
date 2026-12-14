@@ -22,17 +22,21 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
 export default function KiosgamerCenterPage() {
+  const { isSuperAdmin, permissions } = useMyPermissions();
+  const canReadGames = isSuperAdmin || Boolean(permissions?.includes("games"));
+
   const { data: statusData, mutate: refreshStatus, isLoading } = useSWR(
     "/admin/kiosgamer/status",
     fetcher
   );
 
-  const { data: games } = useSWR("/admin/games?limit=1000", fetcher);
+  const { data: games } = useSWR(canReadGames ? "/admin/games?limit=1000" : null, fetcher);
 
   const [sessionKey, setSessionKey] = useState("");
   const [totpSecret, setTotpSecret] = useState("");

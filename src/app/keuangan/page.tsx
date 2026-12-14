@@ -9,6 +9,7 @@ import {
   CheckCircle2, ExternalLink, Zap, Bot, User,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useMyPermissions } from "@/lib/permissions";
 import ManualOrderFinanceCard from "@/components/ManualOrderFinanceCard";
 import {
   CurrencyEntry,
@@ -97,6 +98,8 @@ export default function KeuanganPage() {
   };
 
   const todayStr = getTodayString();
+  const { isSuperAdmin, permissions } = useMyPermissions();
+  const canOpenProviders = isSuperAdmin || Boolean(permissions?.includes("settings"));
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -249,7 +252,7 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
     setCheckingProviderId(providerId);
     setNotice("");
     try {
-      await api.get(`/admin/providers/${providerId}/balance`);
+      await api.get(`/admin/finance/providers/${providerId}/balance`);
       await mutate();
       setLastRefreshedAt(new Date());
       setNotice("Saldo provider berhasil disinkronkan.");
@@ -544,12 +547,14 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
               Rincian modal yang terpotong di masing-masing provider dan sisa saldo live saat ini.
             </p>
           </div>
-          <Link
-            href="/providers"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition"
-          >
-            Buka Providers Center <ExternalLink className="h-3.5 w-3.5" />
-          </Link>
+          {canOpenProviders && (
+            <Link
+              href="/providers"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition"
+            >
+              Buka Providers Center <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          )}
         </div>
 
         {/* Visual Share Bar (Stacked Progress) */}

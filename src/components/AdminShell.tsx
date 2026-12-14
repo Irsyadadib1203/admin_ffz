@@ -9,8 +9,10 @@ import Header from "@/components/Header";
 import { getStoredUser } from "@/lib/auth";
 import { useMyPermissions } from "@/lib/permissions";
 
-const pathToResourceMap: Record<string, string> = {
+const pathToResourceMap: Record<string, string | string[]> = {
   "/": "dashboard",
+  "/keuangan": ["finance", "dashboard", "transactions"],
+  "/finance": ["finance", "dashboard", "transactions"],
   "/server": "server_monitor",
   "/transactions": "transactions",
   "/games": "games",
@@ -112,12 +114,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       isAccessDenied = true;
     } else {
       const requiredResource = pathToResourceMap[pathname];
-      if (
-        requiredResource &&
-        permissions &&
-        !permissions.includes(requiredResource)
-      ) {
-        isAccessDenied = true;
+      if (requiredResource && permissions) {
+        const hasAccess = Array.isArray(requiredResource)
+          ? requiredResource.some((res) => permissions.includes(res))
+          : permissions.includes(requiredResource);
+        if (!hasAccess) {
+          isAccessDenied = true;
+        }
       }
     }
   }

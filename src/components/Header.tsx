@@ -40,12 +40,21 @@ export default function Header({ onMenuClick, sidebarOpen }: HeaderProps) {
     switch (pathname) {
       case "/":
         return "Dashboard Overview";
+      case "/keuangan":
+      case "/finance":
+        return "Rekapan Keuangan";
+      case "/server":
+        return "Monitoring Performa Server";
       case "/transactions":
         return "Transactions Center";
       case "/games":
         return "Games Catalog";
       case "/nominals":
         return "Nominals & Pricing";
+      case "/price-compare":
+        return "Perbandingan Harga Provider";
+      case "/manual-order":
+        return "Order Manual ke Provider";
       case "/digiflazz":
         return "Digiflazz Command Center";
       case "/kiosgamer":
@@ -54,20 +63,20 @@ export default function Header({ onMenuClick, sidebarOpen }: HeaderProps) {
         return "Voca Command Center";
       case "/topupkuy":
         return "TopupKuy Command Center";
+      case "/redeem-center/idv":
+        return "IDV Redeem Center";
       case "/providers":
         return "Providers Center";
+      case "/currencies":
+        return "Mata Uang & Kurs";
       case "/ip-whitelist":
         return "IP Whitelist & Security Guard";
       case "/users":
         return "Users & Reseller Accounts";
-      case "/deposits":
-        return "Deposit Approvals";
-      case "/payment-methods":
-        return "Payment Gateways & Methods";
-      case "/banners":
-        return "Banner & Promo Management";
-      case "/articles":
-        return "Berita & Artikel";
+      case "/roles":
+        return "Hak Akses & Role (RBAC)";
+      case "/security/2fa":
+        return "Verifikasi Dua Langkah (2FA)";
       case "/docs":
         return "API Documentation H2H";
       case "/settings":

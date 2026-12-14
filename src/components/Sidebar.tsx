@@ -272,9 +272,16 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                     )}
                   </button>
 
-                 {expanded[item.name] && (
+                  {expanded[item.name] && (
                     <div className="pl-6 pr-1 space-y-1 py-1 border-l border-slate-800 ml-4">
-                      {item.children.map((child) => {
+                      {item.children
+                        .filter(
+                          (child) =>
+                            isSuperAdmin ||
+                            !permissions ||
+                            permissions.includes(child.resource)
+                        )
+                        .map((child) => {
                         const isChildActive = pathname === child.href;
                         return (
                           <Link

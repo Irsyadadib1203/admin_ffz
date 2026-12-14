@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
 import PromptModal from "@/components/PromptModal";
 import Pagination from "@/components/Pagination";
@@ -424,15 +425,19 @@ const canCheckStatus = (tx?: any) => {
     { refreshInterval: autoRefresh ? 10000 : 0 }
   );
 
+  const { isSuperAdmin, permissions } = useMyPermissions();
+  const canReadGames = isSuperAdmin || Boolean(permissions?.includes("games"));
+  const canReadNominals = isSuperAdmin || Boolean(permissions?.includes("nominals"));
+
   // Daftar game untuk dropdown filter (diurutkan berdasarkan nama)
-  const { data: games } = useSWR("/admin/games?limit=500", (u: string) =>
+  const { data: games } = useSWR(canReadGames ? "/admin/games?limit=500" : null, (u: string) =>
     api.get(u).then((r) => {
       const list = Array.isArray(r.data?.data) ? r.data.data : [];
       return [...list].sort((a: any, b: any) => String(a?.name || "").localeCompare(String(b?.name || "")));
     })
   );
   const { data: nominalOptions } = useSWR(
-    gameFilter ? `/admin/nominals?limit=500&game_id=${gameFilter}` : null,
+    canReadNominals && gameFilter ? `/admin/nominals?limit=500&game_id=${gameFilter}` : null,
     (u: string) =>
     api.get(u).then((r) => {
       const list = Array.isArray(r.data?.data) ? r.data.data : [];

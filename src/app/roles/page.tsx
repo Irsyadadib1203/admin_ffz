@@ -25,6 +25,7 @@ import {
   Sparkles,
   Lock,
   Activity,
+  CircleDollarSign,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMyPermissions } from "@/lib/permissions";
@@ -40,6 +41,12 @@ const resourceMeta: Record<
     name: "Dashboard & Statistik",
     description: "Melihat grafik penjualan, omset harian, keuntungan, dan ringkasan transaksi.",
     icon: LayoutDashboard,
+    category: "Utama",
+  },
+  finance: {
+    name: "Rekapan Keuangan",
+    description: "Melihat rekapan pengeluaran saldo provider, omzet harian, profit, dan ringkasan order manual.",
+    icon: CircleDollarSign,
     category: "Utama",
   },
   transactions: {
@@ -243,6 +250,7 @@ export default function RolesManagementPage() {
     setLocalMatrix({
       admin: {
         dashboard: true,
+        finance: true,
         transactions: true,
         games: true,
         nominals: true,
@@ -262,6 +270,7 @@ export default function RolesManagementPage() {
       },
       operator: {
         dashboard: true,
+        finance: false,
         transactions: true,
         deposits: true,
         docs: true,

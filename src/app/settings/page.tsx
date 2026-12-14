@@ -22,6 +22,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CurrencyEntry, formatNativeAmount, resolveProviderCurrency } from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
@@ -44,7 +45,10 @@ type ProviderItem = {
   base_url?: string;
   is_active?: boolean;
   balance?: number;
+  currency_code?: string;
   balance_unit?: string;
+  balance_symbol?: string;
+  rate_to_idr?: number;
 };
 
 export default function SettingsPage() {
@@ -149,6 +153,7 @@ export default function SettingsPage() {
     fetcher
   );
   const { data: providers } = useSWR<ProviderItem[]>("/admin/providers", fetcher);
+  const { data: currencies } = useSWR<CurrencyEntry[]>("/admin/currencies", fetcher);
 
   const [tgForm, setTgForm] = useState<TelegramSettings>({
     enabled: false,
@@ -169,6 +174,13 @@ export default function SettingsPage() {
   useEffect(() => {
     if (tgData) {
       const pending = tgData.pending_chat_id ?? tgData.chat_id ?? "";
+      const normalizedMin: Record<string, number | string> = {};
+      if (tgData.min_balance && typeof tgData.min_balance === "object") {
+        for (const [k, v] of Object.entries(tgData.min_balance)) {
+          const upper = k.trim().toUpperCase();
+          if (upper) normalizedMin[upper] = v;
+        }
+      }
       setTgForm({
         enabled: tgData.enabled ?? false,
         bot_token: tgData.bot_token ?? "",
@@ -178,7 +190,7 @@ export default function SettingsPage() {
         pending_chat_id: pending,
         price_change_chat_id: tgData.price_change_chat_id ?? "",
         price_compare_chat_id: tgData.price_compare_chat_id ?? "",
-        min_balance: tgData.min_balance ?? {},
+        min_balance: normalizedMin,
       });
     }
   }, [tgData]);
@@ -187,9 +199,19 @@ export default function SettingsPage() {
     setTgMsg(null);
     setSavingTg(true);
     try {
+      const cleanedMinBalance: Record<string, number> = {};
+      for (const [k, v] of Object.entries(tgForm.min_balance || {})) {
+        const upper = k.trim().toUpperCase();
+        if (!upper || v === "" || v === null || v === undefined) continue;
+        const num = Number(v);
+        if (Number.isFinite(num) && num > 0) {
+          cleanedMinBalance[upper] = num;
+        }
+      }
       const payload = {
         ...tgForm,
         chat_id: tgForm.pending_chat_id,
+        min_balance: cleanedMinBalance,
       };
       await api.put("/admin/settings/telegram", payload);
       await mutateTg();
@@ -217,11 +239,6 @@ export default function SettingsPage() {
       setTestingChannel(null);
     }
   };
-
-  const formatRupiah = (val: number) =>
-    new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(val || 0);
-  const formatBalance = (val: number, unit?: string) =>
-    unit?.toUpperCase() === "SHELL" ? `${(val || 0).toLocaleString("id-ID")} Shell` : formatRupiah(val);
 
   return (
     <div className="space-y-6">
@@ -697,9 +714,14 @@ export default function SettingsPage() {
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {providers?.filter((p) => p.is_active).map((prov) => {
-                  const unit = prov.balance_unit?.toUpperCase() === "SHELL" ? "SHELL" : "IDR";
-                  const currentMin = tgForm.min_balance[prov.code] ?? "";
-                  const belowThreshold = currentMin && prov.balance !== undefined && prov.balance < Number(currentMin);
+                  const currency = resolveProviderCurrency(prov, currencies);
+                  const provKey = prov.code.toUpperCase();
+                  const currentMin = tgForm.min_balance[provKey] ?? tgForm.min_balance[prov.code] ?? "";
+                  const belowThreshold =
+                    currentMin !== "" &&
+                    Number(currentMin) > 0 &&
+                    prov.balance !== undefined &&
+                    prov.balance < Number(currentMin);
                   return (
                     <tr key={prov.id} className="hover:bg-slate-800/20 transition-colors">
                       <td className="py-3 px-4">
@@ -716,21 +738,22 @@ export default function SettingsPage() {
                         </span>
                       </td>
                       <td className={`py-3 px-4 text-right font-mono font-bold ${belowThreshold ? "text-rose-400" : "text-emerald-400"}`}>
-                        {formatBalance(prov.balance ?? 0, prov.balance_unit)}
+                        {formatNativeAmount(prov.balance ?? 0, currency)}
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <span className="text-[10px] text-slate-500">{unit}</span>
+                          <span className="text-[10px] text-slate-500">{currency.code}</span>
                           <input
                             type="number"
                             min={0}
+                            step="any"
                             value={currentMin}
                             onChange={(e) =>
                               setTgForm((f) => ({
                                 ...f,
                                 min_balance: {
                                   ...f.min_balance,
-                                  [prov.code]: e.target.value === "" ? "" : Number(e.target.value),
+                                  [provKey]: e.target.value === "" ? "" : Number(e.target.value),
                                 },
                               }))
                             }

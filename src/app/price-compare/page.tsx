@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import useSWR from "swr";
 import { RefreshCw, Trophy } from "lucide-react";
 import { api } from "@/lib/api";
+import { useMyPermissions } from "@/lib/permissions";
 import {
   CurrencyEntry,
   ResolvedCurrency,
@@ -26,8 +27,10 @@ type Cell = {
 
 export default function PriceComparePage() {
   const [selectedGame, setSelectedGame] = useState<string>("");
+  const { isSuperAdmin, permissions } = useMyPermissions();
+  const canReadGames = isSuperAdmin || Boolean(permissions?.includes("games"));
 
-  const { data: games } = useSWR("/admin/games?limit=1000", fetcher);
+  const { data: games } = useSWR(canReadGames ? "/admin/games?limit=1000" : null, fetcher);
   const sortedGames = useMemo(
   () =>
       Array.isArray(games)

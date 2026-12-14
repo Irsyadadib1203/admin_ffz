@@ -24,6 +24,7 @@ import {
   Clock,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { useMyPermissions } from "@/lib/permissions";
 import {
   CurrencyEntry,
   convertToIDR,
@@ -186,7 +187,10 @@ export default function NominalsPage() {
   const [isSavingPP, setIsSavingPP] = useState(false);
   const [ppSaveResult, setPpSaveResult] = useState<"success" | "error" | null>(null);
 
-  const { data: games } = useSWR("/admin/games?limit=1000", fetcher);
+  const { isSuperAdmin, permissions } = useMyPermissions();
+  const canReadGames = isSuperAdmin || Boolean(permissions?.includes("games"));
+
+  const { data: games } = useSWR(canReadGames ? "/admin/games?limit=1000" : null, fetcher);
   const sortedGames = Array.isArray(games)
     ? [...games].sort((a: any, b: any) =>
         String(a.name || "").localeCompare(String(b.name || ""), "id", { sensitivity: "base" })

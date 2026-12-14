@@ -16,29 +16,34 @@ import {
 } from "lucide-react";
 import { api, API_BASE_URL } from "@/lib/api";
 import Link from "next/link";
-import { getStoredUser } from "@/lib/auth"; // sesuaikan path
+import { getStoredUser } from "@/lib/auth";
+import { useMyPermissions } from "@/lib/permissions";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
 export default function DashboardPage() {
+  const { isSuperAdmin, permissions } = useMyPermissions();
+  const canReadNominals = isSuperAdmin || Boolean(permissions?.includes("nominals"));
+  const canReadGames = isSuperAdmin || Boolean(permissions?.includes("games"));
+
   const { data: stats, mutate: refreshStats, isLoading: statsLoading } = useSWR(
     "/admin/dashboard/stats",
     fetcher,
     { refreshInterval: 15000 }
   );
   // Saldo provider (dibaca dari DB, tidak menembak provider)
-const { data: providerList } = useSWR<any[]>("/admin/providers", fetcher, {
-  refreshInterval: 15000,
-});
+  const { data: providerList } = useSWR<any[]>("/admin/providers", fetcher, {
+    refreshInterval: 15000,
+  });
 
-
-const idrProviders = (providerList ?? []).filter(
-  (p) => String(p.balance_unit || "IDR").toUpperCase() !== "SHELL"
-);
-const totalProviderBalance = idrProviders.reduce(
-  (sum, p) => sum + (Number(p.balance) || 0),
-  0
-);
+  const convertedProviders = (providerList ?? []).filter((p) => {
+    const unit = String(p.balance_unit || "IDR").toUpperCase();
+    return unit === "IDR" || Number(p.rate_to_idr) > 0;
+  });
+  const totalProviderBalance = convertedProviders.reduce(
+    (sum, p) => sum + (Number(p.balance_idr ?? p.balance) || 0),
+    0
+  );
 
   // Jumlah produk (nominal) aktif & nonaktif: limit=1, ambil total dari meta paginasi
   const countFetcher = (url: string) =>
@@ -49,16 +54,16 @@ const totalProviderBalance = idrProviders.reduce(
       );
     });
   const { data: activeProducts, isLoading: activeLoading } = useSWR(
-    "/admin/nominals?limit=1&is_active=true",
+    canReadNominals ? "/admin/nominals?limit=1&is_active=true" : null,
     countFetcher,
     { refreshInterval: 60000 }
   );
   const { data: inactiveProducts, isLoading: inactiveLoading } = useSWR(
-    "/admin/nominals?limit=1&is_active=false",
+    canReadNominals ? "/admin/nominals?limit=1&is_active=false" : null,
     countFetcher,
     { refreshInterval: 60000 }
   );
-  const productsLoading = activeLoading || inactiveLoading;
+  const productsLoading = canReadNominals && (activeLoading || inactiveLoading);
 
   const [categoryFilter, setCategoryFilter] = useState<string>("Semua");
   const [statusFilter, setStatusFilter] = useState<string>("Semua");
@@ -87,7 +92,7 @@ const totalProviderBalance = idrProviders.reduce(
   const [sseConnected, setSseConnected] = useState(false);
 
   // Load daftar game untuk dropdown filter kategori game (Free Fire, Mobile Legends, dll)
-  const { data: games } = useSWR("/admin/games?limit=500", (u: string) =>
+  const { data: games } = useSWR(canReadGames ? "/admin/games?limit=500" : null, (u: string) =>
     api.get(u).then((r) => {
       const list = Array.isArray(r.data?.data) ? r.data.data : [];
       return [...list].sort((a: any, b: any) => String(a?.name || "").localeCompare(String(b?.name || "")));
@@ -318,7 +323,7 @@ const totalProviderBalance = idrProviders.reduce(
               {!providerList ? "Memuat..." : formatRupiah(totalProviderBalance)}
             </h3>
             <p className="text-[11px] text-slate-400 mt-1">
-              Gabungan {idrProviders.length} provider (Rupiah)
+              Gabungan {convertedProviders.length} provider (setara IDR)
             </p>
           </div>
         </div>
@@ -333,18 +338,26 @@ const totalProviderBalance = idrProviders.reduce(
           </div>
           <div className="mt-3">
             <h3 className="text-xl font-bold text-white">
-              {productsLoading
+              {!canReadNominals
+                ? "—"
+                : productsLoading
                 ? "Memuat..."
                 : ((activeProducts ?? 0) + (inactiveProducts ?? 0)).toLocaleString("id-ID")}
             </h3>
             <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
-              <span className="text-emerald-400 font-medium">
-                {(activeProducts ?? 0).toLocaleString("id-ID")} Aktif
-              </span>
-              <span>•</span>
-              <span className="text-rose-400 font-medium">
-                {(inactiveProducts ?? 0).toLocaleString("id-ID")} Nonaktif
-              </span>
+              {canReadNominals ? (
+                <>
+                  <span className="text-emerald-400 font-medium">
+                    {(activeProducts ?? 0).toLocaleString("id-ID")} Aktif
+                  </span>
+                  <span>•</span>
+                  <span className="text-rose-400 font-medium">
+                    {(inactiveProducts ?? 0).toLocaleString("id-ID")} Nonaktif
+                  </span>
+                </>
+              ) : (
+                <span className="text-slate-500">Izin nominals tidak aktif</span>
+              )}
             </div>
           </div>
         </div>
