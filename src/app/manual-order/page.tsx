@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { createPortal } from "react-dom";
 import {
@@ -28,6 +28,21 @@ type ActiveBatch = {
   stop_reason: string; counts: Record<string, number>;
 };
 type Preview = { count: number; first: string[]; last: string[]; need_2fa: boolean; max_qty: number };
+type BulkCheckStatus = {
+  running: boolean;
+  cancelled: boolean;
+  total: number;
+  checkable: number;
+  dispatched: number;
+  completed: number;
+  success: number;
+  failed: number;
+  processing: number;
+  skipped: number;
+  errors: number;
+  started_at?: string | null;
+  finished_at?: string | null;
+};
 
 const FINAL = ["success", "failed", "cancelled"];
 const statusMeta: Record<string, { t: string; c: string }> = {
@@ -67,6 +82,16 @@ export default function ManualOrderPage() {
   );
   const hasActive = (batches || []).length > 0;
 
+  // ---- bulk check status ----
+  const { data: bulkCheck, mutate: mutateBulkCheck } = useSWR<BulkCheckStatus>(
+    "/admin/manual-orders/bulk-check-status",
+    fetcher,
+    { refreshInterval: (d) => (d?.running ? 1000 : 0) }
+  );
+  const [startingBulkCheck, setStartingBulkCheck] = useState(false);
+  const [hideBulkCheckCard, setHideBulkCheckCard] = useState(false);
+  const prevBulkRunning = useRef(false);
+
   // ---- riwayat ----
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
@@ -76,6 +101,7 @@ export default function ManualOrderPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [checkingId, setCheckingId] = useState<number | null>(null);
 
   const filterQuery = () => {
     const q = new URLSearchParams();
@@ -91,11 +117,25 @@ export default function ManualOrderPage() {
   histQ.set("limit", String(limit));
   const { data: histRes, mutate: mutateHist, isLoading } = useSWR(
     `/admin/manual-orders/history?${histQ.toString()}`, paginatedFetcher,
-    { refreshInterval: hasActive ? 3000 : 0 }
+    { refreshInterval: hasActive || bulkCheck?.running ? 2000 : 0 }
   );
   const rows: ManualOrder[] = Array.isArray(histRes?.data) ? histRes.data : [];
   const total: number = histRes?.meta?.total ?? rows.length;
-  const deletable = rows.filter((r) => FINAL.includes(r.status));
+  const selectedRows = rows.filter((r) => selectedIds.includes(r.id));
+  const selectedFinalIds = selectedRows.filter((r) => FINAL.includes(r.status)).map((r) => r.id);
+  const selectedCheckableIds = selectedRows
+    .filter((r) => r.status === "sending" || r.status === "processing")
+    .map((r) => r.id);
+
+  useEffect(() => {
+    const isRunning = Boolean(bulkCheck?.running);
+    if (isRunning) {
+      setHideBulkCheckCard(false);
+    } else if (prevBulkRunning.current && !isRunning) {
+      void mutateHist();
+    }
+    prevBulkRunning.current = isRunning;
+  }, [bulkCheck?.running, mutateHist]);
 
   const [responseModal, setResponseModal] = useState<ManualOrder | null>(null);
   const [del, setDel] = useState<{ open: boolean; all: boolean; loading: boolean }>({ open: false, all: false, loading: false });
@@ -129,7 +169,7 @@ export default function ManualOrderPage() {
     try {
       await api.post("/admin/manual-orders", { ...buildPayload(), code });
       setPreview(null);
-      setNotice({ ok: true, text: "Order dibuat dan sedang diproses berurutan." });
+      setNotice({ ok: true, text: "Order dibuat dan sedang dikirim (10 trx/detik)." });
       if (mode === "bulk") setQty("10");
       await Promise.all([mutateBatches(), mutateHist()]);
     } catch (e: any) {
@@ -152,11 +192,42 @@ export default function ManualOrderPage() {
   };
 
   const checkStatus = async (id: number) => {
+    setCheckingId(id);
     try {
       await api.post(`/admin/manual-orders/${id}/check-status`);
       await mutateHist();
     } catch (e: any) {
       alert(e.response?.data?.message || "Gagal mengecek status.");
+    } finally {
+      setCheckingId((prev) => (prev === id ? null : prev));
+    }
+  };
+
+  const startBulkCheck = async () => {
+    if (selectedCheckableIds.length === 0) return;
+    setStartingBulkCheck(true);
+    setHideBulkCheckCard(false);
+    try {
+      const res = await api.post("/admin/manual-orders/bulk-check-status", {
+        ids: selectedCheckableIds,
+      });
+      await mutateBulkCheck(res.data?.data, false);
+      setSelectedIds([]);
+      await mutateHist();
+    } catch (e: any) {
+      alert(e.response?.data?.message || "Gagal menjalankan bulk check status.");
+    } finally {
+      setStartingBulkCheck(false);
+    }
+  };
+
+  const cancelBulkCheck = async () => {
+    try {
+      const res = await api.post("/admin/manual-orders/bulk-check-status/cancel");
+      await mutateBulkCheck(res.data?.data, false);
+      await mutateHist();
+    } catch (e: any) {
+      alert(e.response?.data?.message || "Gagal menghentikan bulk check status.");
     }
   };
 
@@ -164,7 +235,7 @@ export default function ManualOrderPage() {
     setDel((d) => ({ ...d, loading: true }));
     try {
       await api.delete("/admin/manual-orders/history", {
-        data: del.all ? { all: true, code: delCode } : { ids: selectedIds },
+        data: del.all ? { all: true, code: delCode } : { ids: selectedFinalIds },
       });
       setDel({ open: false, all: false, loading: false });
       setDelCode("");
@@ -192,7 +263,7 @@ export default function ManualOrderPage() {
   };
 
   const toggleAll = () =>
-    setSelectedIds(selectedIds.length === deletable.length && deletable.length > 0 ? [] : deletable.map((r) => r.id));
+    setSelectedIds(selectedIds.length === rows.length && rows.length > 0 ? [] : rows.map((r) => r.id));
   const toggleOne = (id: number) =>
     setSelectedIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
@@ -306,6 +377,63 @@ export default function ManualOrderPage() {
         </button>
       </section>
 
+      {/* Bulk check status progress */}
+      {bulkCheck && bulkCheck.total > 0 && !hideBulkCheckCard && (
+        <section className="rounded-2xl border border-sky-500/30 bg-slate-900 p-5 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <RefreshCw className={`h-4 w-4 text-sky-400 ${bulkCheck.running ? "animate-spin" : ""}`} />
+              Bulk Check Status
+              <span className="text-xs font-normal text-slate-400">
+                {bulkCheck.running
+                  ? "berjalan 10 order/detik"
+                  : bulkCheck.cancelled
+                    ? "dihentikan"
+                    : "selesai"}
+              </span>
+            </div>
+            {bulkCheck.running ? (
+              <button
+                onClick={cancelBulkCheck}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/20 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300"
+              >
+                <StopCircle className="h-3.5 w-3.5" /> Hentikan
+              </button>
+            ) : (
+              <button
+                onClick={() => setHideBulkCheckCard(true)}
+                className="text-slate-400 hover:text-white p-1"
+                title="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <div className="h-2.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-sky-500 transition-all"
+              style={{
+                width: `${
+                  bulkCheck.checkable > 0
+                    ? Math.min(100, Math.round((bulkCheck.completed / bulkCheck.checkable) * 100))
+                    : 100
+                }%`,
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap gap-4 text-xs text-slate-400">
+            <span>
+              Terkirim {bulkCheck.dispatched}/{bulkCheck.checkable} · Selesai {bulkCheck.completed}/{bulkCheck.checkable}
+            </span>
+            <span className="text-emerald-400">{bulkCheck.success} sukses</span>
+            <span className="text-rose-400">{bulkCheck.failed} gagal</span>
+            <span className="text-sky-300">{bulkCheck.processing} masih diproses</span>
+            {bulkCheck.skipped > 0 && <span className="text-slate-500">{bulkCheck.skipped} dilewati</span>}
+            {bulkCheck.errors > 0 && <span className="text-amber-300">{bulkCheck.errors} error koneksi</span>}
+          </div>
+        </section>
+      )}
+
       {/* Riwayat */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
         <div className="p-5 border-b border-slate-800 space-y-3">
@@ -316,9 +444,33 @@ export default function ManualOrderPage() {
                 <Download className="h-3.5 w-3.5" /> Unduh XLSX {selectedIds.length > 0 ? `(${selectedIds.length} terpilih)` : "(sesuai filter)"}
               </button>
               {selectedIds.length > 0 && (
-                <button onClick={() => setDel({ open: true, all: false, loading: false })} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/20 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300">
-                  <Trash2 className="h-3.5 w-3.5" /> Hapus Terpilih ({selectedIds.length})
-                </button>
+                <>
+                  <button
+                    onClick={startBulkCheck}
+                    disabled={startingBulkCheck || Boolean(bulkCheck?.running) || selectedCheckableIds.length === 0}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600/20 border border-sky-500/30 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-600/30 disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={
+                      selectedCheckableIds.length > 0
+                        ? `Cek status ${selectedCheckableIds.length} order terpilih (10 order/detik)`
+                        : "Pilih order berstatus Mengirim atau Diproses untuk cek status"
+                    }
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${startingBulkCheck || bulkCheck?.running ? "animate-spin" : ""}`} />
+                    Cek Status Terpilih ({selectedCheckableIds.length})
+                  </button>
+                  <button
+                    onClick={() => setDel({ open: true, all: false, loading: false })}
+                    disabled={selectedFinalIds.length === 0}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/20 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={
+                      selectedFinalIds.length > 0
+                        ? `Hapus ${selectedFinalIds.length} riwayat final terpilih`
+                        : "Hanya order berstatus Sukses, Gagal, atau Dibatalkan yang dapat dihapus"
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Hapus Terpilih ({selectedFinalIds.length})
+                  </button>
+                </>
               )}
               {total > 0 && (
                 <button onClick={() => { setDelCode(""); setDel({ open: true, all: true, loading: false }); }} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white">
@@ -350,7 +502,7 @@ export default function ManualOrderPage() {
           <table className="w-full text-left text-xs min-w-[900px]">
             <thead>
               <tr className="border-b border-slate-800 bg-slate-950/40 text-slate-400">
-                <th className="py-3 px-4 w-10"><input type="checkbox" checked={deletable.length > 0 && selectedIds.length === deletable.length} onChange={toggleAll} /></th>
+                <th className="py-3 px-4 w-10"><input type="checkbox" checked={rows.length > 0 && selectedIds.length === rows.length} onChange={toggleAll} /></th>
                 <th className="py-3 px-3">Waktu</th><th className="py-3 px-3">Provider / SKU</th>
                 <th className="py-3 px-3">Tujuan</th><th className="py-3 px-3">Ref ID</th>
                 <th className="py-3 px-3">Status</th><th className="py-3 px-3">SN / Pesan</th>
@@ -360,10 +512,17 @@ export default function ManualOrderPage() {
             <tbody className="divide-y divide-slate-800/60">
               {rows.length > 0 ? rows.map((r) => {
                 const m = statusMeta[r.status] || statusMeta.processing;
-                const isFinal = FINAL.includes(r.status);
+                const canCheck = r.status === "sending" || r.status === "processing";
+                const checkTitle = canCheck
+                  ? "Cek status ke provider"
+                  : r.status === "queued"
+                    ? "Order masih dalam antrean"
+                    : r.status === "cancelled"
+                      ? "Order sudah dibatalkan"
+                      : "Status order sudah final";
                 return (
                   <tr key={r.id} className="hover:bg-slate-800/20">
-                    <td className="py-3 px-4"><input type="checkbox" disabled={!isFinal} checked={selectedIds.includes(r.id)} onChange={() => toggleOne(r.id)} className="disabled:opacity-30" /></td>
+                    <td className="py-3 px-4"><input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => toggleOne(r.id)} /></td>
                     <td className="py-3 px-3 text-[11px] text-slate-400 whitespace-nowrap">
                       {new Date(r.created_at).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "medium" })}
                       <span className="block text-slate-500">Batch #{r.batch_id} · #{r.sequence}</span>
@@ -380,11 +539,14 @@ export default function ManualOrderPage() {
                       <span className="block truncate text-slate-400" title={r.message}>{r.message || "-"}</span>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
-                      {r.status === "processing" && (
-                        <button onClick={() => checkStatus(r.id)} className="mr-1.5 inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-[11px] text-sky-300">
-                          <RefreshCw className="h-3 w-3" /> Cek
-                        </button>
-                      )}
+                      <button
+                        onClick={() => checkStatus(r.id)}
+                        disabled={!canCheck || checkingId === r.id}
+                        title={checkTitle}
+                        className="mr-1.5 inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-[11px] text-sky-300 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${checkingId === r.id ? "animate-spin" : ""}`} /> Cek
+                      </button>
                       <button onClick={() => setResponseModal(r)} className="inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-[11px] text-indigo-300">
                         <Code2 className="h-3 w-3" /> Response
                       </button>
@@ -419,7 +581,7 @@ export default function ManualOrderPage() {
               <p className="font-mono break-all">
                 Tujuan: {preview.first.join(", ")}{preview.last.length > 0 ? ` … ${preview.last.join(", ")}` : ""}
               </p>
-              <p className="text-amber-300">Order yang sudah terkirim tidak dapat dibatalkan. Bulk berhenti otomatis jika order pertama atau 3 order berturut-turut bermasalah.</p>
+              <p className="text-amber-300">Order yang sudah terkirim tidak dapat dibatalkan. Bulk dikirim 10 trx/detik tanpa menunggu respons provider (berhenti otomatis jika 3 order berturut-turut bermasalah).</p>
               {preview.need_2fa && (
                 <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} inputMode="numeric"
                   placeholder="Kode authenticator 6 digit" className={`${input} font-mono`} />
@@ -439,7 +601,7 @@ export default function ManualOrderPage() {
         isOpen={del.open}
         onClose={() => !del.loading && setDel({ open: false, all: false, loading: false })}
         onConfirm={doDelete} variant="danger" isLoading={del.loading}
-        title={del.all ? "Hapus semua riwayat final?" : `Hapus ${selectedIds.length} riwayat terpilih?`}
+        title={del.all ? "Hapus semua riwayat final?" : `Hapus ${selectedFinalIds.length} riwayat terpilih?`}
         confirmText="Ya, Hapus Permanen"
         message={
           <div className="space-y-2 text-left text-xs">

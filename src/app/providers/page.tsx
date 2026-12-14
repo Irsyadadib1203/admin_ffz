@@ -20,6 +20,7 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  Tag,
   Wallet,
   X,
 } from "lucide-react";
@@ -49,6 +50,8 @@ type ProviderItem = {
   rate_to_idr?: number;
   balance_idr?: number;
   balance_checked_at?: string | null;
+  last_price_sync_at?: string | null;
+  supports_catalog?: boolean;
 };
 
 type Reference = {
@@ -274,12 +277,16 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
   const [isCheckingKios, setIsCheckingKios] = useState(false);
   const [isRecoveringKios, setIsRecoveringKios] = useState(false);
 
-  // Per-card balance loading indicator
+  // Per-card balance & price sync loading indicators
   const [checkingBalanceId, setCheckingBalanceId] = useState<number | null>(null);
+  const [syncingPriceCode, setSyncingPriceCode] = useState<string | null>(null);
+  const [isSyncingAllPrices, setIsSyncingAllPrices] = useState(false);
+  const [cardNotice, setCardNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const refreshAllBalances = async () => {
     setIsRefreshingAll(true);
     setNotice("");
+    setCardNotice(null);
     try {
       const res = await api.post("/admin/providers/refresh-balances");
       if (res.data?.data) {
@@ -289,10 +296,53 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       }
       setLastRefreshedAt(new Date());
       setNotice("Saldo seluruh provider berhasil diperbarui secara realtime!");
+      setCardNotice({ ok: true, text: "Saldo seluruh provider berhasil diperbarui secara realtime!" });
     } catch (err: any) {
-      setNotice(err.response?.data?.message || "Gagal memperbarui saldo provider.");
+      const msg = err.response?.data?.message || "Gagal memperbarui saldo provider.";
+      setNotice(msg);
+      setCardNotice({ ok: false, text: msg });
     } finally {
       setIsRefreshingAll(false);
+    }
+  };
+
+  const syncAllProviderPrices = async () => {
+    setIsSyncingAllPrices(true);
+    setCardNotice(null);
+    try {
+      const res = await api.post("/admin/providers/sync-prices");
+      await mutate();
+      setCardNotice({
+        ok: true,
+        text: res.data?.message || "Sinkronisasi harga seluruh provider aktif berhasil dijalankan.",
+      });
+    } catch (err: any) {
+      setCardNotice({
+        ok: false,
+        text: err.response?.data?.message || "Gagal menyinkronkan harga provider.",
+      });
+    } finally {
+      setIsSyncingAllPrices(false);
+    }
+  };
+
+  const syncProviderPrices = async (item: ProviderItem) => {
+    setSyncingPriceCode(item.code);
+    setCardNotice(null);
+    try {
+      const res = await api.post(`/admin/providers/${item.code}/sync-prices`);
+      await mutate();
+      setCardNotice({
+        ok: true,
+        text: res.data?.message || `Harga produk ${item.name} berhasil disinkronkan.`,
+      });
+    } catch (err: any) {
+      setCardNotice({
+        ok: false,
+        text: err.response?.data?.message || `Gagal menyinkronkan harga ${item.name}.`,
+      });
+    } finally {
+      setSyncingPriceCode(null);
     }
   };
 
@@ -332,12 +382,17 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
   const refreshProviderBalance = async (id: number) => {
     setCheckingBalanceId(id);
     setNotice("");
+    setCardNotice(null);
     try {
       const res = await api.get(`/admin/providers/${id}/balance`);
       await mutate();
-      setNotice(`Saldo ${res.data.data?.name || "provider"} berhasil diperbarui.`);
+      const msg = `Saldo ${res.data.data?.name || "provider"} berhasil diperbarui.`;
+      setNotice(msg);
+      setCardNotice({ ok: true, text: msg });
     } catch (err: any) {
-      setNotice(err.response?.data?.message || "Gagal memperbarui saldo provider.");
+      const msg = err.response?.data?.message || "Gagal memperbarui saldo provider.";
+      setNotice(msg);
+      setCardNotice({ ok: false, text: msg });
     } finally {
       setCheckingBalanceId(null);
     }
@@ -1023,6 +1078,16 @@ const saveKiosgamer = async () => {
 
           <button
             type="button"
+            onClick={syncAllProviderPrices}
+            disabled={isSyncingAllPrices}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-amber-600/20 disabled:opacity-60 transition"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isSyncingAllPrices ? "animate-spin" : ""}`} />
+            {isSyncingAllPrices ? "Menyinkronkan Semua Harga..." : "Bypass Get Price Semua"}
+          </button>
+
+          <button
+            type="button"
             onClick={refreshAllBalances}
             disabled={isRefreshingAll}
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-600/20 disabled:opacity-60 transition"
@@ -1032,6 +1097,33 @@ const saveKiosgamer = async () => {
           </button>
         </div>
       </div>
+
+      {cardNotice && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs ${
+            cardNotice.ok
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {cardNotice.ok ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            )}
+            <span>{cardNotice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCardNotice(null)}
+            className="text-slate-400 hover:text-white p-0.5"
+            aria-label="Tutup notifikasi"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Provider Cards with Balance */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -1093,6 +1185,40 @@ const saveKiosgamer = async () => {
                     {item.balance_checked_at ? formatDate(item.balance_checked_at) : "Belum dicek"}
                   </span>
                 </div>
+              </div>
+
+              {/* Sinkron Harga Box (Bypass Get Price) */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                    <Tag className="h-3.5 w-3.5 text-amber-400" />
+                    Harga Produk
+                  </span>
+                  <span className="text-[10px] text-slate-500 block mt-0.5 truncate">
+                    {item.supports_catalog
+                      ? item.last_price_sync_at
+                        ? `Sync: ${formatDate(item.last_price_sync_at)}`
+                        : "Belum disinkron"
+                      : "Katalog tidak didukung"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => syncProviderPrices(item)}
+                  disabled={!item.supports_catalog || syncingPriceCode === item.code}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                  title={
+                    item.supports_catalog
+                      ? "Bypass Get Price (Sinkron Harga Real-time)"
+                      : "Provider ini tidak mendukung sinkron harga katalog"
+                  }
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      syncingPriceCode === item.code ? "animate-spin text-amber-400" : ""
+                    }`}
+                  />
+                </button>
               </div>
 
               <div className="flex items-center justify-between text-xs text-slate-400">
