@@ -32,6 +32,7 @@ type ProviderBreakdown = {
   rate_to_idr?: number;
   balance_idr?: number;
   balance_checked_at: string | null;
+  has_balance_snapshot?: boolean;
   total_spent: number;
   total_spent_idr?: number;
   total_transactions: number;
@@ -101,6 +102,7 @@ export default function KeuanganPage() {
   const { isSuperAdmin, permissions } = useMyPermissions();
   const canOpenProviders = isSuperAdmin || Boolean(permissions?.includes("settings"));
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const isToday = selectedDate === todayStr;
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [checkingProviderId, setCheckingProviderId] = useState<number | null>(null);
@@ -113,7 +115,7 @@ export default function KeuanganPage() {
     `/admin/finance/summary?date=${selectedDate}`,
     fetcher,
     {
-      refreshInterval: autoRefresh ? 12000 : 0, // poll realtime every 12 seconds
+      refreshInterval: autoRefresh && isToday ? 12000 : 0, // poll realtime every 12 seconds for today
       revalidateOnFocus: true,
       onSuccess: () => setLastRefreshedAt(new Date()),
     }
@@ -228,19 +230,26 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
   };
 
 
-  // Trigger manual refresh for both stats and provider live balances
+  // Trigger manual refresh for both stats and provider live balances (today only)
   const handleRefreshAll = async () => {
     setIsRefreshing(true);
     setNotice("");
     try {
-      const res = await api.get(`/admin/finance/summary?date=${selectedDate}&realtime=true`);
+      const endpoint = isToday
+        ? `/admin/finance/summary?date=${selectedDate}&realtime=true`
+        : `/admin/finance/summary?date=${selectedDate}`;
+      const res = await api.get(endpoint);
       if (res.data?.data) {
         await mutate(res.data.data, false);
       } else {
         await mutate();
       }
       setLastRefreshedAt(new Date());
-      setNotice("Data keuangan dan saldo semua provider berhasil diperbarui secara realtime!");
+      setNotice(
+        isToday
+          ? "Data keuangan dan saldo semua provider berhasil diperbarui secara realtime!"
+          : `Data rekapan tanggal ${selectedDate} berhasil dimuat ulang.`
+      );
     } catch (err: any) {
       setNotice(err.response?.data?.message || "Gagal memperbarui saldo dan data keuangan.");
     } finally {
@@ -272,9 +281,6 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
     { bg: "bg-sky-500", text: "text-sky-400", border: "border-sky-500/30", fill: "bg-sky-500/10" },
     { bg: "bg-rose-500", text: "text-rose-400", border: "border-rose-500/30", fill: "bg-rose-500/10" },
   ];
-
-
-  const isToday = selectedDate === todayStr;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -339,30 +345,40 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg">
         <div className="flex items-center gap-3">
           <div className="relative flex h-3.5 w-3.5 items-center justify-center">
-            {autoRefresh && (
+            {autoRefresh && isToday && (
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             )}
             <span
               className={`relative inline-flex rounded-full h-3 w-3 ${
-                autoRefresh ? "bg-emerald-500 shadow-sm shadow-emerald-500/50" : "bg-slate-600"
+                !isToday
+                  ? "bg-indigo-500 shadow-sm shadow-indigo-500/50"
+                  : autoRefresh
+                  ? "bg-emerald-500 shadow-sm shadow-emerald-500/50"
+                  : "bg-slate-600"
               }`}
             ></span>
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-white">Monitoring Saldo Real-Time</span>
+              <span className="text-sm font-bold text-white">
+                {isToday ? "Monitoring Saldo Real-Time" : "Arsip Saldo Pergantian Hari"}
+              </span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  autoRefresh
+                  !isToday
+                    ? "bg-indigo-500/10 text-indigo-300 border border-indigo-500/30"
+                    : autoRefresh
                     ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                     : "bg-slate-800 text-slate-400 border border-slate-700"
                 }`}
               >
-                {autoRefresh ? "● Realtime Aktif (12s)" : "Manual"}
+                {!isToday ? `Snapshot 23:59:55 · ${selectedDate}` : autoRefresh ? "● Realtime Aktif (12s)" : "Manual"}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              {lastRefreshedAt
+              {!isToday
+                ? "Menampilkan sisa saldo yang tersimpan saat pergantian hari (23:59:55 WIB)"
+                : lastRefreshedAt
                 ? `Terakhir diperbarui: ${lastRefreshedAt.toLocaleTimeString("id-ID")}`
                 : "Memperbarui secara otomatis"}
             </p>
@@ -370,17 +386,19 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setAutoRefresh(!autoRefresh)}
-            className={`px-3 py-2 rounded-xl text-xs font-semibold border transition ${
-              autoRefresh
-                ? "bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
-                : "bg-emerald-950/40 border-emerald-600/40 text-emerald-300 hover:bg-emerald-900/40"
-            }`}
-          >
-            {autoRefresh ? "Jeda Auto-Sync" : "Nyalakan Auto-Sync"}
-          </button>
+          {isToday && (
+            <button
+              type="button"
+              onClick={() => setAutoRefresh(!autoRefresh)}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                autoRefresh
+                  ? "bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
+                  : "bg-emerald-950/40 border-emerald-600/40 text-emerald-300 hover:bg-emerald-900/40"
+              }`}
+            >
+              {autoRefresh ? "Jeda Auto-Sync" : "Nyalakan Auto-Sync"}
+            </button>
+          )}
 
           <button
             type="button"
@@ -389,7 +407,11 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-600/20 disabled:opacity-60 transition"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing || isValidating ? "animate-spin" : ""}`} />
-            {isRefreshing ? "Menyinkronkan..." : "Refresh Saldo & Data Realtime"}
+            {isRefreshing
+              ? "Menyinkronkan..."
+              : isToday
+              ? "Refresh Saldo & Data Realtime"
+              : "Muat Ulang Data Arsip"}
           </button>
         </div>
       </div>
@@ -545,7 +567,9 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
               </h2>
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              Rincian modal yang terpotong di masing-masing provider dan sisa saldo live saat ini.
+              {isToday
+                ? "Rincian modal yang terpotong di masing-masing provider dan sisa saldo live saat ini."
+                : `Rincian modal yang terpotong di masing-masing provider dan sisa saldo akhir hari pada ${selectedDate}.`}
             </p>
           </div>
           {canOpenProviders && (
@@ -624,7 +648,9 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
                   {/* Penggunaan Saldo Box */}
                   <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/20 p-3.5 space-y-2">
                     <div className="flex items-center justify-between text-xs text-emerald-300">
-                      <span className="font-medium">Penggunaan Saldo Hari Ini:</span>
+                      <span className="font-medium">
+                        {isToday ? "Penggunaan Saldo Hari Ini:" : "Penggunaan Saldo:"}
+                      </span>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 font-bold text-[10px]">
                         {provider.percentage}%
                       </span>
@@ -646,35 +672,50 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
                     </div>
                   </div>
 
-                  {/* Sisa Saldo Provider Saat Ini (Real-time live) */}
+                  {/* Sisa Saldo Provider Saat Ini (Real-time live atau Snapshot Akhir Hari) */}
                   <div className="rounded-xl border border-slate-800 bg-slate-900 p-3.5 space-y-1.5">
                     <div className="flex items-center justify-between text-xs text-slate-400">
                       <span className="flex items-center gap-1.5 font-medium">
                         <Zap className="h-3.5 w-3.5 text-indigo-400" />
                         Sisa Saldo Real-Time
+                        {!isToday && (
+                          <span className="rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-300 border border-indigo-500/30">
+                            Akhir Hari
+                          </span>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={(event) => { event.stopPropagation(); handleRefreshProvider(provider.provider_id); }}
-                        disabled={isChecking}
-                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition disabled:opacity-50"
-                        title="Perbarui Saldo Provider Ini"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? "animate-spin text-indigo-400" : ""}`} />
-                      </button>
+                      {isToday && (
+                        <button
+                          type="button"
+                          onClick={(event) => { event.stopPropagation(); handleRefreshProvider(provider.provider_id); }}
+                          disabled={isChecking}
+                          className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition disabled:opacity-50"
+                          title="Perbarui Saldo Provider Ini"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? "animate-spin text-indigo-400" : ""}`} />
+                        </button>
+                      )}
                     </div>
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-lg font-black text-white">
-                        {formatRupiah(provider.balance_idr)}
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        {provider.balance_checked_at ? formatDate(provider.balance_checked_at) : "Belum dicek"}
-                      </span>
-                    </div>
-                    {provider.rate !== 1 && (
-                      <p className="text-[10px] text-slate-500">
-                        {formatBalance(provider.balance, provider.balance_unit, provider.balance_symbol)} × {provider.rate}
-                      </p>
+                    {!isToday && provider.has_balance_snapshot === false ? (
+                      <div className="py-1 text-xs text-slate-500">
+                        Snapshot saldo belum tersedia untuk tanggal ini
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-lg font-black text-white">
+                            {formatRupiah(provider.balance_idr)}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {provider.balance_checked_at ? formatDate(provider.balance_checked_at) : "Belum dicek"}
+                          </span>
+                        </div>
+                        {provider.rate !== 1 && (
+                          <p className="text-[10px] text-slate-500">
+                            {formatBalance(provider.balance, provider.balance_unit, provider.balance_symbol)} × {provider.rate}
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
 

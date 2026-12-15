@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Activity, Cpu, Database, HardDrive, MemoryStick, Network } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Activity, ArrowDown, Cpu, Database, HardDrive, MemoryStick, Network, Pause, Play, Search, Terminal, Trash2 } from "lucide-react";
 import { API_BASE_URL, api } from "@/lib/api";
 
 type Snapshot = {
@@ -29,6 +29,47 @@ type Snapshot = {
 };
 
 type ConnectionStatus = "connecting" | "realtime" | "reconnecting";
+
+type LogEntry = {
+  id: number;
+  ts: number;
+  text: string;
+};
+
+function logLineClass(text: string) {
+  const lower = text.toLowerCase();
+  if (
+    lower.includes("panic") ||
+    lower.includes("fatal") ||
+    lower.includes("error") ||
+    lower.includes("gagal") ||
+    /\|\s*5\d\d\s*\|/.test(text)
+  ) {
+    return "text-rose-400";
+  }
+  if (
+    lower.includes("warn") ||
+    lower.includes("timeout") ||
+    lower.includes("skipped") ||
+    /\|\s*4\d\d\s*\|/.test(text)
+  ) {
+    return "text-amber-300";
+  }
+  if (
+    text.includes("[Scheduler]") ||
+    text.includes("[PriceSync]") ||
+    text.includes("[BalanceSync]") ||
+    text.includes("[DailyBalanceSnapshot]") ||
+    text.includes("[KiosgamerKeepAlive]") ||
+    text.includes("[TelegramAlert]")
+  ) {
+    return "text-sky-300";
+  }
+  if (/\|\s*2\d\d\s*\|/.test(text) || lower.includes("berhasil") || lower.includes("completed")) {
+    return "text-emerald-300";
+  }
+  return "text-slate-300";
+}
 
 function formatUptime(seconds: number) {
   const days = Math.floor(seconds / 86400);
@@ -102,8 +143,16 @@ function MetricCard({
 export default function ServerMonitor() {
   const [latest, setLatest] = useState<Snapshot | null>(null);
   const [history, setHistory] = useState<Snapshot[]>([]);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [logFilter, setLogFilter] = useState("");
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [logsPaused, setLogsPaused] = useState(false);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [notice, setNotice] = useState<string | null>(null);
+
+  const logsPausedRef = useRef(logsPaused);
+  logsPausedRef.current = logsPaused;
+  const logContainerRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
     let stopped = false;
@@ -134,6 +183,24 @@ export default function ServerMonitor() {
         setHistory((items) => [...items, sample].slice(-300));
         setStatus("realtime");
         setNotice(null);
+      });
+      es.addEventListener("log_history", (event) => {
+        if (logsPausedRef.current) return;
+        const initial = JSON.parse((event as MessageEvent).data) as LogEntry[];
+        if (Array.isArray(initial)) {
+          setLogs(initial.slice(-500));
+        }
+      });
+      es.addEventListener("logs", (event) => {
+        if (logsPausedRef.current) return;
+        const batch = JSON.parse((event as MessageEvent).data) as LogEntry[];
+        if (!Array.isArray(batch) || batch.length === 0) return;
+        setLogs((prev) => {
+          const lastId = prev.length > 0 ? prev[prev.length - 1].id : 0;
+          const fresh = batch.filter((item) => item.id > lastId);
+          if (fresh.length === 0) return prev;
+          return [...prev, ...fresh].slice(-500);
+        });
       });
       es.onopen = () => setStatus("realtime");
       es.onerror = () => {
@@ -180,6 +247,39 @@ export default function ServerMonitor() {
   const goroutineHistory = history.map((item) => item.goroutines);
   const heapHistory = history.map((item) => item.heap_mb);
 
+  const filteredLogs = useMemo(() => {
+    const q = logFilter.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter((entry) => entry.text.toLowerCase().includes(q));
+  }, [logs, logFilter]);
+
+  useEffect(() => {
+    if (!autoScroll || logsPaused) return;
+    const el = logContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [filteredLogs, autoScroll, logsPaused]);
+
+  const handleLogScroll = () => {
+    const el = logContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom > 40 && autoScroll) {
+      setAutoScroll(false);
+    } else if (distanceFromBottom <= 16 && !autoScroll) {
+      setAutoScroll(true);
+    }
+  };
+
+  const scrollToBottom = () => {
+    setAutoScroll(true);
+    const el = logContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  };
+
   if (notice) {
     return (
       <div className="rounded-2xl border border-amber-800 bg-amber-950/30 p-6 text-sm text-amber-300">{notice}</div>
@@ -219,6 +319,104 @@ export default function ServerMonitor() {
           </div>
         </>
       )}
+
+      {/* Live VPS Log Stream */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-emerald-400">
+              <Terminal className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-white">Live Log Server VPS</h2>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    logsPaused
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      : status === "realtime"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                      : "border-slate-700 bg-slate-800 text-slate-400"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${logsPaused ? "bg-amber-400" : status === "realtime" ? "bg-emerald-400 animate-pulse" : "bg-slate-500"}`} />
+                  {logsPaused ? "Dijeda" : status === "realtime" ? "Live" : "Menunggu"}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Menampilkan {filteredLogs.length} dari {logs.length} baris log terbaru (maks 500 baris)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={logFilter}
+                onChange={(e) => setLogFilter(e.target.value)}
+                placeholder="Filter log..."
+                className="w-44 rounded-xl border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-3 text-xs text-slate-200 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setLogsPaused((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                logsPaused
+                  ? "border-emerald-600/40 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/40"
+                  : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+              }`}
+            >
+              {logsPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              {logsPaused ? "Lanjut" : "Jeda"}
+            </button>
+
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                autoScroll
+                  ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-300"
+                  : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+              }`}
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+              Auto-scroll
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLogs([])}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+              title="Bersihkan tampilan log di layar"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Bersihkan
+            </button>
+          </div>
+        </div>
+
+        <div
+          ref={logContainerRef}
+          onScroll={handleLogScroll}
+          className="h-[420px] overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-[11.5px] leading-relaxed"
+        >
+          {filteredLogs.length === 0 ? (
+            <div className="flex h-full items-center justify-center text-slate-600">
+              {logs.length === 0 ? "Menunggu log dari server..." : "Tidak ada baris log yang cocok dengan filter."}
+            </div>
+          ) : (
+            filteredLogs.map((entry) => (
+              <div key={entry.id} className={`whitespace-pre-wrap break-all py-0.5 hover:bg-slate-900/70 px-1 rounded ${logLineClass(entry.text)}`}>
+                {entry.text}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
     </div>
   );
 }
