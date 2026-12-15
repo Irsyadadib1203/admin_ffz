@@ -158,6 +158,7 @@ export default function ServerMonitor() {
     let stopped = false;
     let source: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let retryAttempt = 0;
 
     const close = () => {
       source?.close();
@@ -175,9 +176,11 @@ export default function ServerMonitor() {
       source = es;
 
       es.addEventListener("history", (event) => {
+        retryAttempt = 0;
         setHistory(JSON.parse((event as MessageEvent).data) as Snapshot[]);
       });
       es.addEventListener("metric", (event) => {
+        retryAttempt = 0;
         const sample = JSON.parse((event as MessageEvent).data) as Snapshot;
         setLatest(sample);
         setHistory((items) => [...items, sample].slice(-300));
@@ -202,7 +205,10 @@ export default function ServerMonitor() {
           return [...prev, ...fresh].slice(-500);
         });
       });
-      es.onopen = () => setStatus("realtime");
+      es.onopen = () => {
+        retryAttempt = 0;
+        setStatus("realtime");
+      };
       es.onerror = () => {
         if (stopped) return;
         setStatus("reconnecting");
@@ -211,17 +217,23 @@ export default function ServerMonitor() {
         // Ditolak server (401/403/429): EventSource berhenti total. Cari tahu penyebabnya.
         es.close();
         source = null;
+        retryAttempt += 1;
+        const delayMs = Math.min(5000 * Math.pow(2, retryAttempt - 1), 30000);
         api
           .get("/admin/server/metrics")
-          .then(() => {
-            if (!stopped) retry = setTimeout(open, 5000); // mis. 429 sementara
+          .then((res) => {
+            if (stopped) return;
+            const payload = res.data?.data;
+            if (payload?.latest) setLatest(payload.latest as Snapshot);
+            if (Array.isArray(payload?.history)) setHistory(payload.history as Snapshot[]);
+            retry = setTimeout(open, delayMs);
           })
           .catch((error: any) => {
             if (stopped) return;
             if (error?.response?.status === 403) {
               setNotice("Anda tidak punya akses monitoring server.");
             } else {
-              retry = setTimeout(open, 5000);
+              retry = setTimeout(open, delayMs);
             }
           });
       };
@@ -230,12 +242,14 @@ export default function ServerMonitor() {
     const onVisibility = () => (document.visibilityState === "visible" ? open() : close());
 
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", close);
     open();
 
     return () => {
       stopped = true;
       close();
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", close);
     };
   }, []);
 
