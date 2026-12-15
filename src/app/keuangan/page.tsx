@@ -179,8 +179,8 @@ const txSpentIDR = (tx: TransactionItem) => {
   return convertToIDR(tx.base_price || 0, rateByProvider(tx.provider_id));
 };
 // Isi dengan ID asli dari database
-const ALEX_USER_ID = 6;
-const JOSJIS_USER_ID = 8;
+const ALEX_USER_ID = 4;
+const JOSJIS_USER_ID = 5;
 
 const spentByUser = (userId: number) => {
   const txs = (data?.transactions || []).filter(
