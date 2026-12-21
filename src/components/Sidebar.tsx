@@ -71,6 +71,7 @@ const allNavItems: NavItem[] = [
     resource: "settings",
     children: [
       { name: "IDV Redeem", href: "/redeem-center/idv", resource: "settings" },
+      { name: "Deposit Provider", href: "/redeem-center/provider-deposit", resource: "provider_deposit_view" },
     ],
   },
   { name: "Mata Uang & Kurs", href: "/currencies", icon: Coins, resource: "settings" },

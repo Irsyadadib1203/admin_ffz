@@ -29,6 +29,7 @@ const pathToResourceMap: Record<string, string | string[]> = {
   "/topupkuy": "settings",
   "/roles": "roles",
   "/redeem-center/idv": "settings",
+  "/redeem-center/provider-deposit": "provider_deposit_view",
   "/manual-order": "manual_orders",
 };
 
