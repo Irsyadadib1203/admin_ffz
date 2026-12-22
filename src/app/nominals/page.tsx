@@ -71,6 +71,24 @@ const buildEdits = (item: any): Record<number, PPEdit> => {
   return edits;
 };
 
+type CatalogStatusBadge = { label: string; title: string; className: string };
+
+// This is intentionally separate from provider_products.is_active. It only
+// reports the latest successful provider catalogue/price-sync observation.
+const getCatalogStatusBadge = (item: any, providerID: number, productCode: string): CatalogStatusBadge => {
+  const sku = productCode.trim();
+  if (!sku) return { label: "SKU kosong", title: "SKU belum diisi", className: "border-slate-600 bg-slate-800 text-slate-400" };
+  const product = item?.provider_products?.find((pp: any) => pp.provider_id === providerID);
+  if (!product || String(product.product_code || "").trim() !== sku || !product.catalog_checked_at) {
+    return { label: "Belum sync", title: "SKU belum diperiksa oleh sinkron harga", className: "border-amber-500/30 bg-amber-500/10 text-amber-300" };
+  }
+  const checkedAt = new Date(product.catalog_checked_at).toLocaleString("id-ID");
+  if (product.catalog_status === "AVAILABLE") {
+    return { label: "Aktif", title: `Ditemukan saat sync harga terakhir: ${checkedAt}`, className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" };
+  }
+  return { label: "Nonaktif", title: `SKU tidak ditemukan/tidak aktif saat sync harga: ${checkedAt}`, className: "border-rose-500/30 bg-rose-500/10 text-rose-300" };
+};
+
 const parseClockMinutes = (hhmm?: string): number | null => {
   if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm.trim())) return null;
   const [h, m] = hhmm.trim().split(":").map(Number);
@@ -1143,6 +1161,7 @@ export default function NominalsPage() {
                           ? "Edit SKU dan harga modal lalu klik \"Simpan SKU & Harga\" untuk menyimpan."
                           : "SKU provider utama wajib diisi. Provider lain opsional. Semua tersimpan otomatis saat nominal dibuat."}
                       </p>
+                      <p className="text-[10px] text-slate-500 mt-1">Status di samping Auto-sync berasal dari hasil sync harga terakhir dan tidak mengubah routing transaksi.</p>
                       {isPPDirty && (
                         <p className="text-[10px] text-amber-400 mt-1">
                           Ada perubahan SKU/harga modal yang belum disimpan. Akan ikut tersimpan saat klik "Simpan Perubahan".
@@ -1174,6 +1193,7 @@ export default function NominalsPage() {
                     {(providers || []).map((prov: any) => {
                       const isSelected = formData.provider_id === prov.id;
                       const ppEdit = providerProductEdits[prov.id] || EMPTY_PP;
+                      const catalogBadge = getCatalogStatusBadge(editingNominal, prov.id, ppEdit.product_code);
                       const cardColors = [
                         "border-sky-500/40 bg-sky-950/30",
                         "border-emerald-500/40 bg-emerald-950/30",
@@ -1206,6 +1226,9 @@ export default function NominalsPage() {
                               )}
                             </div>
                             <div className="flex items-center gap-2 flex-shrink-0">
+                              <span className={`cursor-help rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${catalogBadge.className}`} title={catalogBadge.title}>
+                                {catalogBadge.label}
+                              </span>
                               <span
                                 className="text-[10px] text-slate-400"
                                 title={ppEdit.auto_sync_price ? "Harga modal ikut sync otomatis dari provider" : "Harga modal dikunci"}
