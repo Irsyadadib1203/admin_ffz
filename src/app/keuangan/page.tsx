@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import {
   CheckCircle2, ExternalLink, Zap, Bot, User,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { adminLoadState, financeDataMatchesDate } from "@/lib/admin-load-state";
 import { useMyPermissions } from "@/lib/permissions";
 import ManualOrderFinanceCard from "@/components/ManualOrderFinanceCard";
 import {
@@ -103,23 +104,37 @@ export default function KeuanganPage() {
   const canOpenProviders = isSuperAdmin || Boolean(permissions?.includes("settings"));
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const isToday = selectedDate === todayStr;
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [checkingProviderId, setCheckingProviderId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string>("");
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
+  const [lastRefreshedByDate, setLastRefreshedByDate] = useState<Record<string, Date>>({});
+  const [manualErrorDate, setManualErrorDate] = useState<string | null>(null);
+  const lastRefreshedAt = lastRefreshedByDate[selectedDate] ?? null;
   const [selectedProviderReport, setSelectedProviderReport] = useState<ProviderBreakdown | null>(null);
 
 
-  const { data, mutate, isValidating } = useSWR<FinanceSummary>(
+  useEffect(() => { setSelectedProviderReport(null); setNotice(""); }, [selectedDate]);
+
+  const { data: rawData, error: summaryError, isLoading: summaryLoading, mutate, isValidating } = useSWR<FinanceSummary>(
     `/admin/finance/summary?date=${selectedDate}`,
     fetcher,
     {
       refreshInterval: autoRefresh && isToday ? 12000 : 0, // poll realtime every 12 seconds for today
       revalidateOnFocus: true,
-      onSuccess: () => setLastRefreshedAt(new Date()),
+      onSuccess: (result) => {
+        if (result?.date) {
+          setLastRefreshedByDate((previous) => ({ ...previous, [result.date]: new Date() }));
+          setManualErrorDate((previous) => previous === result.date ? null : previous);
+        }
+      },
     }
   );
+  const data = financeDataMatchesDate(selectedDate, rawData?.date) ? rawData : undefined;
+  const refreshFailed = Boolean(summaryError) || manualErrorDate === selectedDate;
+  const summaryState = adminLoadState(Boolean(data), refreshFailed, summaryLoading || isValidating);
   const { data: currenciesRaw } = useSWR<CurrencyEntry[]>("/admin/currencies", fetcher);
 const currencies = useMemo(
   () => (Array.isArray(currenciesRaw) ? currenciesRaw : []),
@@ -239,19 +254,23 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
         ? `/admin/finance/summary?date=${selectedDate}&realtime=true`
         : `/admin/finance/summary?date=${selectedDate}`;
       const res = await api.get(endpoint);
+      if (selectedDateRef.current !== selectedDate) return;
       if (res.data?.data) {
+        if (res.data.data.date !== selectedDate) throw new Error("Tanggal ringkasan tidak sesuai");
         await mutate(res.data.data, false);
       } else {
         await mutate();
       }
-      setLastRefreshedAt(new Date());
+      setLastRefreshedByDate((previous) => ({ ...previous, [selectedDate]: new Date() }));
+      setManualErrorDate(null);
       setNotice(
         isToday
           ? "Data keuangan dan saldo semua provider berhasil diperbarui secara realtime!"
           : `Data rekapan tanggal ${selectedDate} berhasil dimuat ulang.`
       );
-    } catch (err: any) {
-      setNotice(err.response?.data?.message || "Gagal memperbarui saldo dan data keuangan.");
+    } catch {
+      if (selectedDateRef.current !== selectedDate) return;
+      setManualErrorDate(selectedDate);
     } finally {
       setIsRefreshing(false);
     }
@@ -263,8 +282,9 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
     setNotice("");
     try {
       await api.get(`/admin/finance/providers/${providerId}/balance`);
+      if (selectedDateRef.current !== selectedDate) return;
       await mutate();
-      setLastRefreshedAt(new Date());
+      setLastRefreshedByDate((previous) => ({ ...previous, [selectedDate]: new Date() }));
       setNotice("Saldo provider berhasil disinkronkan.");
     } catch (err: any) {
       setNotice(err.response?.data?.message || "Gagal memperbarui saldo provider.");
@@ -429,6 +449,14 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
         </div>
       )}
 
+      {(summaryState === "stale" || summaryState === "error") && (
+        <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
+          {data ? "Ringkasan gagal diperbarui; menampilkan data terakhir" : "Ringkasan keuangan gagal dimuat"}
+          {data ? (lastRefreshedAt ? ` (${lastRefreshedAt.toLocaleString("id-ID")})` : " (waktu pembaruan tidak diketahui)") : ""}.
+        </p>
+      )}
+      {(summaryState === "loading" || summaryState === "unavailable") && <p role="status" className="text-sm text-slate-400">{summaryState === "loading" ? "Memuat ringkasan keuangan…" : "Ringkasan keuangan belum tersedia."}</p>}
+      {data && <>
       {/* 4 Main Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: TOTAL PENGGUNAAN SALDO (Highlight) */}
@@ -762,9 +790,11 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
         </div>
       </section>
 
+      </>}
+
       <ManualOrderFinanceCard date={selectedDate} />
 
-      {selectedProviderReport && typeof document !== "undefined" && createPortal(
+      {data && selectedProviderReport && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onClick={() => setSelectedProviderReport(null)}>
           <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="mb-4 flex items-start justify-between border-b border-slate-800 pb-4">

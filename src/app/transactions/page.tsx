@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { adminLoadState } from "@/lib/admin-load-state";
 import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
 import PromptModal from "@/components/PromptModal";
@@ -421,11 +422,14 @@ const canCheckStatus = (tx?: any) => {
   };
 
   const { data: providers } = useSWR("/admin/providers", (u: string) => api.get(u).then((r) => r.data.data));
-  const { data: providerStats, mutate: refreshProviderStats } = useSWR(
+  const [providerStatsUpdatedAt, setProviderStatsUpdatedAt] = useState<Date | null>(null);
+  const { data: providerStats, error: providerStatsError, isLoading: providerStatsLoading } = useSWR(
     "/admin/transactions/provider-stats",
     (u: string) => api.get(u).then((r) => r.data.data),
-    { refreshInterval: autoRefresh ? 10000 : 0 }
+    { refreshInterval: autoRefresh ? 10000 : 0, onSuccess: () => setProviderStatsUpdatedAt(new Date()) }
   );
+
+  const providerStatsState = adminLoadState(Boolean(providerStats), Boolean(providerStatsError), providerStatsLoading);
 
   const { isSuperAdmin, permissions } = useMyPermissions();
   const canReadGames = isSuperAdmin || Boolean(permissions?.includes("games"));
@@ -787,6 +791,15 @@ const providerStatusClass = (status?: string) => {
         </div>
       )}
 
+      {providerStatsState === "stale" || providerStatsState === "error" ? (
+        <p role="alert" className="text-xs text-amber-300">
+          {providerStats ? "Statistik provider gagal diperbarui; menampilkan data terakhir" : "Statistik provider gagal dimuat"}
+          {providerStats ? (providerStatsUpdatedAt ? ` (${providerStatsUpdatedAt.toLocaleTimeString("id-ID")})` : " (waktu pembaruan tidak diketahui)") : ""}.
+        </p>
+      ) : providerStatsState === "loading" ? (
+        <p role="status" className="text-xs text-slate-400">Memuat statistik provider…</p>
+      ) : null}
+
       {/* Provider Status Quick Filter Cards (Minimalist & Elegant) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {/* Processing Card */}
@@ -813,7 +826,7 @@ const providerStatusClass = (status?: string) => {
           </div>
           <div className="flex items-center gap-1.5 font-mono">
             <span className="text-sm font-bold text-amber-400">
-              {providerStats?.processing_count ?? 0}
+              {providerStats?.processing_count ?? "—"}
             </span>
             <span className="text-[10px] text-slate-500">order</span>
           </div>
@@ -843,7 +856,7 @@ const providerStatusClass = (status?: string) => {
           </div>
           <div className="flex items-center gap-1.5 font-mono">
             <span className="text-sm font-bold text-sky-400">
-              {providerStats?.pending_count ?? 0}
+              {providerStats?.pending_count ?? "—"}
             </span>
             <span className="text-[10px] text-slate-500">order</span>
           </div>
