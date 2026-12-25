@@ -67,9 +67,11 @@ const todayLocal = () => {
 
 const fmtDateTime = (v?: string | null) => (v ? new Date(v).toLocaleString("id-ID") : "-");
 
-const truncateText = (value?: string | null, max = 10) => {
+const truncateText = (value?: string | null) => {
   if (!value) return "";
-  return value.length > max ? `${value.slice(0, max)}...` : value;
+  return value.length > 10
+    ? `${value.slice(0, 5)}......${value.slice(-5)}`
+    : value;
 };
 
 function CopyButton({ text, title }: { text?: string | null; title?: string }) {
@@ -888,7 +890,7 @@ const providerStatusClass = (status?: string) => {
                               className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group text-left"
                               title={orderId ? `${orderId}\n\nKlik untuk melihat Request & Response Provider` : "Klik untuk melihat Request & Response Provider"}
                             >
-                              <span className="whitespace-nowrap">{orderId ? truncateText(orderId, 10) : "Lihat Response"}</span>
+                              <span className="whitespace-nowrap">{orderId ? truncateText(orderId) : "Lihat Response"}</span>
                               <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
                             </button>
                           </div>
