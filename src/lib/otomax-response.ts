@@ -8,7 +8,11 @@ function unpack(value: unknown): unknown {
   return value;
 }
 
-// Read identifiers from the complete message before shortening the admin display.
+export function isOtomaxMember(code?: string) {
+  return /^(?:otomax[-_ ]?)?[abc]$/i.test(String(code ?? "").trim());
+}
+
+// Preserve the full decoded message. The embedded RefId belongs to OtomaX.
 export function otomaxResponse(raw: unknown, code?: string) {
   if (!raw) return null;
   const value = unpack(raw);
@@ -17,7 +21,7 @@ export function otomaxResponse(raw: unknown, code?: string) {
   if (!response) return null;
   const fields = response as { message?: unknown, parsed_status?: unknown, refid?: unknown };
   const provider = String(code || exchange?.request?.provider || "").trim();
-  if (provider && !/^(?:otomax[-_ ]?)?[abc]$/i.test(provider)) return null;
+  if (provider && !isOtomaxMember(provider)) return null;
 
   let message = typeof fields?.message === "string" ? fields.message :
     typeof response === "string" ? response : "";
@@ -35,9 +39,5 @@ export function otomaxResponse(raw: unknown, code?: string) {
   // Without a provider code, only recognize the OtomaX member callback format.
   if (!provider && (!/^OtomaX:/i.test(message) ||
       (!websiteRef && typeof fields.parsed_status !== "string"))) return null;
-  const ids = message.match(/\bRefId\s*:\s*[^\s.]+/gi);
-  const orderId = ids?.[ids.length - 1]?.replace(/^RefId\s*:\s*/i, "");
-  const summary = message.match(/^OtomaX:.*?\sSUKSES\.(?=\s|$)/i)?.[0] ?? message;
-  const text = `message=${summary}`;
-  return { text, orderId: orderId === "-" ? undefined : orderId, websiteRef };
+  return { text: message, websiteRef: websiteRef.trim() };
 }

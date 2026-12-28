@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { adminLoadState } from "@/lib/admin-load-state";
-import { otomaxResponse } from "@/lib/otomax-response";
+import { isOtomaxMember, otomaxResponse } from "@/lib/otomax-response";
 import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
 import PromptModal from "@/components/PromptModal";
@@ -503,8 +503,13 @@ const providerStatusClass = (status?: string) => {
 
   const memberResponse = (tx: any) => otomaxResponse(tx?.provider_callback_data, tx?.provider?.code || tx?.provider_code);
   const modalMember = memberResponse(responseModal.tx);
-  const displayOrderId = (tx: any, member = memberResponse(tx)) => {
-    const id = member?.orderId || tx.provider_order_id;
+  const displayOrderId = (tx: any) => {
+    const stored = String(tx.provider_order_id ?? "").trim();
+    if (!stored || stored === "-") return "";
+    const member = memberResponse(tx);
+    if (!member && !isOtomaxMember(tx.provider?.code || tx.provider_code)) return stored;
+    // Legacy records can have a ticket number or SV reference in provider_order_id.
+    const id = tx.provider_ref_id?.trim() || member?.websiteRef;
     return id && id !== "-" ? id : "";
   };
 
@@ -519,7 +524,7 @@ const providerStatusClass = (status?: string) => {
       provider_status: tx.provider_status || "Pending",
       provider_message: tx.provider_message || "Menunggu notifikasi webhook provider",
       serial_number: tx.payment_reference || "-",
-      provider_order_id: tx.provider_order_id || "-",
+      provider_order_id: displayOrderId(tx) || "-",
       customer_no: tx.customer_id + (tx.server_id ? `(${tx.server_id})` : ""),
       buyer_sku_code: tx.nominal?.provider_product_code || "-",
       last_updated: tx.updated_at,
@@ -894,10 +899,7 @@ const providerStatusClass = (status?: string) => {
             <tbody className="divide-y divide-slate-800/60">
               {transactions && transactions.length > 0 ? (
                 transactions.map((tx: any) => {
-                  const member = memberResponse(tx);
-                  const orderId = displayOrderId(tx, member);
-                  const websiteRef = member && !orderId ? tx.provider_ref_id || member.websiteRef : "";
-                  const reference = orderId || websiteRef;
+                  const orderId = displayOrderId(tx);
                   return (
                     <tr key={tx.id} className="hover:bg-slate-800/20 transition-colors">
                       <td className="py-3.5 pl-5 pr-2">
@@ -908,14 +910,14 @@ const providerStatusClass = (status?: string) => {
                       <td className="py-3.5 px-4 text-left max-w-[240px]">
                         <div className="space-y-1">
                           <div className="flex items-center gap-1">
-                            <CopyButton text={reference} title={websiteRef ? "Salin Ref website" : "Salin Order ID"} />
+                            <CopyButton text={orderId} title="Salin Order ID" />
                            <button
                               type="button"
                               onClick={() => setResponseModal({ isOpen: true, tx, copied: false })}
                               className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group text-left"
-                              title={websiteRef ? `Ref website ${websiteRef} · Order ID OtomaX belum tersedia` : orderId || "Klik untuk melihat Request & Response Provider"}
+                              title={orderId ? `${orderId}\n\nKlik untuk melihat Request & Response Provider` : "Klik untuk melihat Request & Response Provider"}
                             >
-                              <span className="whitespace-nowrap">{websiteRef ? "Ref web " : ""}{reference ? truncateText(reference) : "Lihat Response"}</span>
+                              <span className="whitespace-nowrap">{orderId ? truncateText(orderId) : "Lihat Response"}</span>
                               <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
                             </button>
                           </div>
