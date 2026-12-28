@@ -501,17 +501,15 @@ const providerStatusClass = (status?: string) => {
     }
   };
 
-  const memberResponse = (tx: any) => otomaxResponse(tx?.provider_callback_data, tx?.provider?.code);
+  const memberResponse = (tx: any) => otomaxResponse(tx?.provider_callback_data, tx?.provider?.code || tx?.provider_code);
   const modalMember = memberResponse(responseModal.tx);
   const displayOrderId = (tx: any, member = memberResponse(tx)) => {
     const id = member?.orderId || tx.provider_order_id;
     return id && id !== "-" ? id : "";
   };
 
-  const formatJSONResponse = (tx: any) => {
+  const formatProviderResponse = (tx: any) => {
     if (!tx) return "{}";
-    const original = memberResponse(tx);
-    if (original) return original.text;
     const exchange = providerExchange(tx);
     if (exchange.response) return prettyJSON(exchange.response);
     // Fallback constructed provider metadata
@@ -529,6 +527,7 @@ const providerStatusClass = (status?: string) => {
     return JSON.stringify(fallback, null, 2);
   };
 
+  const modalResponse = modalMember?.text ?? formatProviderResponse(responseModal.tx);
   const formatJSONRequest = (tx: any) => prettyJSON(providerExchange(tx).request);
   const formatRequestURL = (tx: any) => providerExchange(tx).requestUrl || "";
   const formatFullRequestCopy = (tx: any) => {
@@ -1173,7 +1172,7 @@ const providerStatusClass = (status?: string) => {
                   Response Provider (Callback / API):
                 </span>
                 <button
-                  onClick={() => copyBlock("response", formatJSONResponse(responseModal.tx))}
+                  onClick={() => copyBlock("response", modalResponse)}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono transition-colors shadow-sm"
                 >
                   {copiedKey === "response" ? (
@@ -1192,7 +1191,7 @@ const providerStatusClass = (status?: string) => {
 
               <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-950">
                 <pre className="p-4 text-xs font-mono text-emerald-400 whitespace-pre-wrap break-all overflow-auto max-h-72 leading-relaxed selection:bg-indigo-500 selection:text-white">
-                  {formatJSONResponse(responseModal.tx)}
+                  {modalResponse}
                 </pre>
               </div>
             </div>
