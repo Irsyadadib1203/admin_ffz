@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
 import Link from "next/link";
@@ -35,6 +35,10 @@ import {
 } from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
+
+const isOtomaX = (code: string) => ["A", "B", "C"].includes(code.toUpperCase());
+const memberSettingsPath = (code: string) =>
+  isOtomaX(code) ? `/admin/providers/otomax/${code.toLowerCase()}` : "/admin/providers/sipas";
 
 type ProviderItem = {
   id: number;
@@ -132,7 +136,7 @@ type VexagameSettings = {
    webhook_secret_configured: boolean; 
 };
 
-type SIPASSettings = {
+type MemberSettings = {
   configured: boolean;
   name: string;
   base_url: string;
@@ -252,11 +256,11 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
   const [vexagamePin, setVexagamePin] = useState(""); 
   const [vexagameWebhookSecret, setVexagameWebhookSecret] = useState("");
 
-  // SIPAS State
-  const [sipas, setSipas] = useState<SIPASSettings | null>(null);
-  const [sipasMemberId, setSipasMemberId] = useState("");
-  const [sipasPassword, setSipasPassword] = useState("");
-  const [sipasPin, setSipasPin] = useState("");
+  // SIPAS & OtomaX
+  const [memberSettings, setMemberSettings] = useState<MemberSettings | null>(null);
+  const [memberId, setMemberId] = useState("");
+  const [memberPassword, setMemberPassword] = useState("");
+  const [memberPin, setMemberPin] = useState("");
 
     // IDV State
   const [idv, setIdv] = useState<IDVSettings | null>(null);
@@ -422,7 +426,9 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     }
   };
 
+  const manageRequest = useRef(0);
   const openManage = async (item: ProviderItem) => {
+    const request = ++manageRequest.current;
     setSelected(item);
     setNotice("");
     setAPIKey("");
@@ -438,12 +444,13 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     setFFZ(null);
     setDigi(null);
     setVexagame(null);
-    setSipas(null);
+    setMemberSettings(null);
+    setMemberId("");
     setDenstrix(null);
     setVexagamePin("");
     setVexagameWebhookSecret("");
-    setSipasPassword("");
-    setSipasPin("");
+    setMemberPassword("");
+    setMemberPin("");
     setIdv(null);
     setIdvSecretToken("");
     setName(item.name);
@@ -455,6 +462,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     if (code === "FFZSTORE") {
       try {
         const res = await api.get("/admin/providers/ffzstore");
+        if (request !== manageRequest.current) return;
         const data: FFZSettings = res.data.data;
         setFFZ(data);
         setName(data.name);
@@ -466,6 +474,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     } else if (code === "DIGIFLAZZ") {
       try {
         const res = await api.get("/admin/providers/digiflazz");
+        if (request !== manageRequest.current) return;
         const data: DigiflazzSettings = res.data.data;
         setDigi(data);
         setName(data.name);
@@ -478,6 +487,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       } else if (code === "EXCELLENT" || code === "MUMTAZSHOP") {
       try {
         const res = await api.get(`/admin/providers/${code.toLowerCase()}`);
+        if (request !== manageRequest.current) return;
         const data: ExcellentStoreSettings = res.data.data;
         setExcellent(data);
         setName(data.name);
@@ -489,6 +499,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     } else if (["ASMARKET", "BOSTGAME", "EXCELLSTORE"].includes(code)) {
       try {
         const res = await api.get(`/admin/providers/${code.toLowerCase()}`);
+        if (request !== manageRequest.current) return;
         const data: ASMarketSettings = res.data.data;
         setAsmarket(data);
         setName(data.name);
@@ -500,6 +511,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     } else if (code === "VEXAGAME") {
       try {
         const res = await api.get("/admin/providers/vexagame");
+        if (request !== manageRequest.current) return;
         const data: VexagameSettings = res.data.data;
         setVexagame(data);
         setName(data.name);
@@ -511,6 +523,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       } else if (code === "ONOYSTORE") {
       try {
         const res = await api.get("/admin/providers/onoystore");
+        if (request !== manageRequest.current) return;
         const data: OnoystoreSettings = res.data.data;
         setOnoystore(data);
         setName(data.name);
@@ -522,6 +535,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     } else if (code === "TOPUPKUY") {
       try {
         const res = await api.get("/admin/providers/topupkuy");
+        if (request !== manageRequest.current) return;
         const data: TopupKuySettings = res.data.data;
         setTopupkuy(data);
         setName(data.name);
@@ -530,21 +544,23 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       } catch {
         // fallback
       }
-       } else if (code === "SIPASTK") {
+    } else if (code === "SIPASTK" || isOtomaX(code)) {
       try {
-        const res = await api.get("/admin/providers/sipas");
-        const data: SIPASSettings = res.data.data;
-        setSipas(data);
+        const res = await api.get(memberSettingsPath(code));
+        if (request !== manageRequest.current) return;
+        const data: MemberSettings = res.data.data;
+        setMemberSettings(data);
         setName(data.name);
         setBaseURL(data.base_url);
-        setSipasMemberId(data.member_id || "");
+        setMemberId(data.member_id || "");
         setIsActive(data.is_active);
       } catch {
-        // fallback
+        if (request === manageRequest.current) setNotice("Pengaturan gagal dimuat. Tutup lalu buka kembali untuk mencoba lagi.");
       }
       } else if (code === "VOCA" || code === "VOCAGAME") {
       try {
         const res = await api.get("/admin/providers/voca");
+        if (request !== manageRequest.current) return;
         const data: VocaSettings = res.data.data;
         setVoca(data);
         setName(data.name);
@@ -557,6 +573,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       } else if (code === "IDV") {
       try {
         const res = await api.get("/admin/providers/idv");
+        if (request !== manageRequest.current) return;
         const data: IDVSettings = res.data.data;
         setIdv(data);
         setName(data.name);
@@ -570,6 +587,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       } else if (code === "DENSTRIX") {
       try {
         const res = await api.get("/admin/providers/denstrix");
+        if (request !== manageRequest.current) return;
         const data: DenstrixSettings = res.data.data;
         setDenstrix(data);
         setName(data.name);
@@ -755,26 +773,30 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     }
   };
 
-  const saveSIPAS = async () => {
+  const saveMemberSettings = async () => {
+    if (!selected) return;
+    const path = memberSettingsPath(selected.code);
+    const request = manageRequest.current;
     setSaving(true);
     setNotice("");
     try {
-      await api.put("/admin/providers/sipas", {
+      const saved = await api.put(path, {
         name,
         base_url: baseURL,
-        member_id: sipasMemberId,
-        password: sipasPassword,
-        pin: sipasPin,
+        member_id: memberId,
+        password: memberPassword,
+        pin: memberPin,
         is_active: isActive,
       });
-      setSipasPassword("");
-      setSipasPin("");
-      const fresh = await api.get("/admin/providers/sipas");
-      setSipas(fresh.data.data);
       await mutate();
-      setNotice("Konfigurasi SIPAS tersimpan.");
+      if (request !== manageRequest.current) return;
+      setMemberPassword("");
+      setMemberPin("");
+      setMemberSettings(saved.data.data);
+      setMemberId(saved.data.data.member_id);
+      setNotice(`Konfigurasi ${selected.name} tersimpan.`);
     } catch (error: any) {
-      setNotice(error.response?.data?.message || "Gagal menyimpan SIPAS.");
+      if (request === manageRequest.current) setNotice(error.response?.data?.message || `Gagal menyimpan ${selected.name}.`);
     } finally {
       setSaving(false);
     }
@@ -1199,7 +1221,7 @@ const saveKiosgamer = async () => {
                       ? item.last_price_sync_at
                         ? `Sync: ${formatDate(item.last_price_sync_at)}`
                         : "Belum disinkron"
-                      : "Katalog tidak didukung"}
+                      : isOtomaX(item.code) ? "Dari transaksi sukses" : "Katalog tidak didukung"}
                   </span>
                 </div>
                 <button
@@ -1873,8 +1895,8 @@ const saveKiosgamer = async () => {
               </div>
             )}
 
-            {/* SIPAS MODAL CONTENT */}
-            {selected.code.toUpperCase() === "SIPASTK" && (
+            {/* SIPAS & OtomaX */}
+            {(selected.code.toUpperCase() === "SIPASTK" || isOtomaX(selected.code)) && (
               <div className="space-y-4 text-xs">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
@@ -1882,50 +1904,62 @@ const saveKiosgamer = async () => {
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100" />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-medium mb-1">Base URL SIPAS</label>
+                  <label className="block text-slate-300 font-medium mb-1">Base URL {isOtomaX(selected.code) ? "OtomaX" : "SIPAS"}</label>
                   <input type="url" value={baseURL} onChange={(e) => setBaseURL(e.target.value)}
-                    placeholder="https://h2h.kioson.my.id"
+                    placeholder={isOtomaX(selected.code) ? "http://103.150.195.148:6767" : "https://h2h.kioson.my.id"}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-slate-100" />
+                  {isOtomaX(selected.code) && (
+                    <div className="mt-1 space-y-1 text-slate-400">
+                      <p>Masukkan alamat tanpa /trx atau /balance. Cek status memakai refID order awal. Harga modal mengikuti transaksi sukses jika sinkronisasi otomatis SKU aktif.</p>
+                      <p>URL callback OtomaX</p>
+                      <code className="block break-all text-indigo-300">
+                        {`https://api1945.irxgame.my.id/api/callback/provider/otomax-${selected.code.toLowerCase()}`}
+                      </code>
+                      {baseURL.startsWith("http://") && (
+                        <p className="text-amber-400">HTTP mengirim Member ID, password, dan PIN tanpa enkripsi saat terhubung ke provider.</p>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Member ID</label>
-                  <input value={sipasMemberId} onChange={(e) => setSipasMemberId(e.target.value)}
+                  <input value={memberId} onChange={(e) => setMemberId(e.target.value)}
                     placeholder="ID Member Mitra"
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-slate-100" />
                 </div>
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">
                     Password H2H{" "}
-                    {sipas?.password_configured && <span className="text-emerald-400">(sudah tersimpan)</span>}
+                    {memberSettings?.password_configured && <span className="text-emerald-400">(sudah tersimpan)</span>}
                   </label>
                   <div className="relative">
                     <KeyRound className="absolute left-3 top-3 h-4 w-4 text-slate-500" />
-                    <input type="password" value={sipasPassword} onChange={(e) => setSipasPassword(e.target.value)}
-                      placeholder={sipas?.password_configured ? "Kosongkan untuk mempertahankan password saat ini" : "Masukkan Password H2H"}
+                    <input type="password" value={memberPassword} onChange={(e) => setMemberPassword(e.target.value)}
+                      placeholder={memberSettings?.password_configured ? "Kosongkan untuk mempertahankan password saat ini" : "Masukkan Password H2H"}
                       className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 font-mono text-slate-100" />
                   </div>
                 </div>
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">
                     PIN Trx{" "}
-                    {sipas?.pin_configured && <span className="text-emerald-400">(sudah tersimpan)</span>}
+                    {memberSettings?.pin_configured && <span className="text-emerald-400">(sudah tersimpan)</span>}
                   </label>
                   <div className="relative">
                     <ShieldCheck className="absolute left-3 top-3 h-4 w-4 text-slate-500" />
-                    <input type="password" value={sipasPin} onChange={(e) => setSipasPin(e.target.value)}
-                      placeholder={sipas?.pin_configured ? "Kosongkan untuk mempertahankan PIN saat ini" : "Masukkan PIN Trx"}
+                    <input type="password" value={memberPin} onChange={(e) => setMemberPin(e.target.value)}
+                      placeholder={memberSettings?.pin_configured ? "Kosongkan untuk mempertahankan PIN saat ini" : "Masukkan PIN Trx"}
                       className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 font-mono text-slate-100" />
                   </div>
                 </div>
                 <label className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-slate-200 cursor-pointer">
                   <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="rounded text-indigo-600" />
-                  <span>Aktifkan SIPAS</span>
+                  <span>Aktifkan {selected.name}</span>
                 </label>
                 <div className="flex justify-end pt-2">
-                  <button onClick={saveSIPAS} disabled={saving}
+                  <button onClick={saveMemberSettings} disabled={saving || !memberSettings}
                     className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60 transition">
                     <Save className="h-4 w-4" />
-                    {saving ? "Menyimpan..." : "Simpan SIPAS"}
+                    {saving ? "Menyimpan..." : `Simpan ${selected.name}`}
                   </button>
                 </div>
               </div>
@@ -2114,6 +2148,7 @@ const saveKiosgamer = async () => {
               selected.code.toUpperCase() !== "VEXAGAME" &&
               selected.code.toUpperCase() !== "SIPAS" &&
               selected.code.toUpperCase() !== "SIPASTK" &&
+              !isOtomaX(selected.code) &&
               selected.code.toUpperCase() !== "IDV" &&
               selected.code.toUpperCase() !== "DENSTRIX" && (   
                 <div className="space-y-4 text-xs">
