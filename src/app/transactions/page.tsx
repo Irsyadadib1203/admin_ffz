@@ -334,10 +334,11 @@ export default function TransactionsPage() {
     const isProcessing = tx.status === "processing";
     const isPending = (tx.provider_status || "").toLowerCase().includes("pending");
     const noProviderOrder = !tx.provider_order_id || tx.provider_order_id === "" || tx.provider_order_id === "-";
-    return isProcessing && isPending && noProviderOrder;
+    const echoedRef = otomaxResponse(tx.provider_callback_data, tx.provider?.code || tx.provider_code)?.websiteRef;
+    return isProcessing && isPending && noProviderOrder && !(echoedRef && echoedRef === tx.provider_ref_id);
   });
 
-  const executeBulkRetryProvider = async () => {
+  const executeBulkRetryProvider: () => Promise<void> = async () => {
     if (selectedIds.length === 0) return;
     setBulkProviderModal((p) => ({ ...p, isLoading: true }));
     try {
@@ -508,6 +509,7 @@ const providerStatusClass = (status?: string) => {
     if (!stored || stored === "-") return "";
     const member = memberResponse(tx);
     if (!member && !isOtomaxMember(tx.provider?.code || tx.provider_code)) return stored;
+    if (tx.status !== "success" && tx.status !== "failed" && tx.status !== "refunded") return "";
     // Legacy records can have a ticket number or SV reference in provider_order_id.
     const id = tx.provider_ref_id?.trim() || member?.websiteRef;
     return id && id !== "-" ? id : "";
@@ -558,7 +560,7 @@ const providerStatusClass = (status?: string) => {
     try {
       const res = await api.post(`/admin/transactions/${tx.id}/check-status`);
       const updated = res.data?.data;
-      alert(`Status provider berhasil diperbarui!\n\nStatus: ${updated?.status?.toUpperCase() || "OK"}\nStatus Provider: ${updated?.provider_status || "-"}\nPesan: ${updated?.provider_message || "-"}\nSN/ID: ${updated?.payment_reference || updated?.provider_order_id || "-"}`);
+      alert(`Status provider berhasil diperbarui!\n\nStatus: ${updated?.status?.toUpperCase() || "OK"}\nStatus Provider: ${updated?.provider_status || "-"}\nPesan: ${updated?.provider_message || "-"}\nSN/ID: ${updated?.payment_reference || (updated && displayOrderId(updated)) || "-"}`);
       mutate();
       if (selectedTx && selectedTx.id === tx.id) {
         setSelectedTx(updated);
