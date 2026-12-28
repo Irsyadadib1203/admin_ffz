@@ -1908,18 +1908,7 @@ const saveKiosgamer = async () => {
                   <input type="url" value={baseURL} onChange={(e) => setBaseURL(e.target.value)}
                     placeholder={isOtomaX(selected.code) ? "http://103.150.195.148:6767" : "https://h2h.kioson.my.id"}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-slate-100" />
-                  {isOtomaX(selected.code) && (
-                    <div className="mt-1 space-y-1 text-slate-400">
-                      <p>Masukkan alamat tanpa /trx atau /balance. Cek status memakai refID order awal. Harga modal mengikuti transaksi sukses jika sinkronisasi otomatis SKU aktif.</p>
-                      <p>URL callback OtomaX</p>
-                      <code className="block break-all text-indigo-300">
-                        {`https://api1945.irxgame.my.id/api/callback/provider/otomax-${selected.code.toLowerCase()}`}
-                      </code>
-                      {baseURL.startsWith("http://") && (
-                        <p className="text-amber-400">HTTP mengirim Member ID, password, dan PIN tanpa enkripsi saat terhubung ke provider.</p>
-                      )}
-                    </div>
-                  )}
+                  
                 </div>
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Member ID</label>
