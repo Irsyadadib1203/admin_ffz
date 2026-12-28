@@ -7,6 +7,7 @@ import {
   AlertCircle, CheckCircle2, Code2, Download, Loader2, RefreshCw, Search, Send, StopCircle, Trash2, X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { otomaxResponse } from "@/lib/otomax-response";
 import ConfirmModal from "@/components/ConfirmModal";
 import Pagination from "@/components/Pagination";
 
@@ -625,7 +626,8 @@ export default function ManualOrderPage() {
               <button onClick={() => setResponseModal(null)} className="text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
             </div>
             <pre className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs font-mono text-emerald-300 whitespace-pre-wrap break-all max-h-80 overflow-auto">
-              {(() => { try { return JSON.stringify(JSON.parse(responseModal.raw_response), null, 2); } catch { return responseModal.raw_response || "{}"; } })()}
+              {otomaxResponse(responseModal.raw_response, responseModal.provider_code)?.text ??
+                (() => { try { return JSON.stringify(JSON.parse(responseModal.raw_response), null, 2); } catch { return responseModal.raw_response || "{}"; } })()}
             </pre>
           </div>
         </div>, document.body

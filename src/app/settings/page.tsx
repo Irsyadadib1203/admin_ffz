@@ -22,6 +22,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { otomaxResponse } from "@/lib/otomax-response";
 import { CurrencyEntry, formatNativeAmount, resolveProviderCurrency } from "@/lib/currency";
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
@@ -53,6 +54,8 @@ type ProviderItem = {
 
 export default function SettingsPage() {
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
+  const memberCode = selectedLog?.provider_name?.match(/^OTOMAX-([ABC])_CALLBACK$/i)?.[1];
+  const memberLog = memberCode ? otomaxResponse(selectedLog.payload, memberCode) : null;
 
   // ─── Profile form ───────────────────────────────────────────────────────────
   const { data: profile, mutate: mutateProfile } = useSWR("/admin/me", (url) =>
@@ -940,10 +943,10 @@ export default function SettingsPage() {
 
             <div>
               <span className="text-xs text-slate-400 block mb-1.5 font-medium">
-                Raw JSON Payload:
+                {memberLog ? "Pesan OtomaX" : "Raw JSON Payload:"}
               </span>
               <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-emerald-400 overflow-x-auto max-h-64">
-                {selectedLog.payload || "(Kosong)"}
+                {memberLog?.text || selectedLog.payload || "(Kosong)"}
               </pre>
             </div>
 

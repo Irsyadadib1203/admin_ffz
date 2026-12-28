@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { adminLoadState } from "@/lib/admin-load-state";
+import { otomaxResponse } from "@/lib/otomax-response";
 import { useMyPermissions } from "@/lib/permissions";
 import ConfirmModal from "@/components/ConfirmModal";
 import PromptModal from "@/components/PromptModal";
@@ -500,8 +501,17 @@ const providerStatusClass = (status?: string) => {
     }
   };
 
+  const memberResponse = (tx: any) => otomaxResponse(tx?.provider_callback_data, tx?.provider?.code);
+  const modalMember = memberResponse(responseModal.tx);
+  const displayOrderId = (tx: any, member = memberResponse(tx)) => {
+    const id = member?.orderId || tx.provider_order_id;
+    return id && id !== "-" ? id : "";
+  };
+
   const formatJSONResponse = (tx: any) => {
     if (!tx) return "{}";
+    const original = memberResponse(tx);
+    if (original) return original.text;
     const exchange = providerExchange(tx);
     if (exchange.response) return prettyJSON(exchange.response);
     // Fallback constructed provider metadata
@@ -885,7 +895,10 @@ const providerStatusClass = (status?: string) => {
             <tbody className="divide-y divide-slate-800/60">
               {transactions && transactions.length > 0 ? (
                 transactions.map((tx: any) => {
-                  const orderId = tx.provider_order_id && tx.provider_order_id !== "-" ? tx.provider_order_id : "";
+                  const member = memberResponse(tx);
+                  const orderId = displayOrderId(tx, member);
+                  const websiteRef = member && !orderId ? tx.provider_ref_id || member.websiteRef : "";
+                  const reference = orderId || websiteRef;
                   return (
                     <tr key={tx.id} className="hover:bg-slate-800/20 transition-colors">
                       <td className="py-3.5 pl-5 pr-2">
@@ -896,14 +909,14 @@ const providerStatusClass = (status?: string) => {
                       <td className="py-3.5 px-4 text-left max-w-[240px]">
                         <div className="space-y-1">
                           <div className="flex items-center gap-1">
-                            <CopyButton text={orderId} title="Salin Order ID" />
+                            <CopyButton text={reference} title={websiteRef ? "Salin Ref website" : "Salin Order ID"} />
                            <button
                               type="button"
                               onClick={() => setResponseModal({ isOpen: true, tx, copied: false })}
                               className="font-mono font-bold text-indigo-400 hover:text-indigo-300 transition-colors inline-flex items-center gap-1 group text-left"
-                              title={orderId ? `${orderId}\n\nKlik untuk melihat Request & Response Provider` : "Klik untuk melihat Request & Response Provider"}
+                              title={websiteRef ? `Ref website ${websiteRef} · Order ID OtomaX belum tersedia` : orderId || "Klik untuk melihat Request & Response Provider"}
                             >
-                              <span className="whitespace-nowrap">{orderId ? truncateText(orderId) : "Lihat Response"}</span>
+                              <span className="whitespace-nowrap">{websiteRef ? "Ref web " : ""}{reference ? truncateText(reference) : "Lihat Response"}</span>
                               <Code2 className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
                             </button>
                           </div>
@@ -1039,7 +1052,7 @@ const providerStatusClass = (status?: string) => {
                     </span>
                     <span className="text-[11px] text-slate-500">•</span>
                     <span className="text-[11px] font-mono text-slate-400">
-                      RefID: {responseModal.tx.ref_id || "-"}
+                      RefID: {modalMember ? responseModal.tx.provider_ref_id || modalMember.websiteRef || "-" : responseModal.tx.ref_id || "-"}
                     </span>
                     <span className="text-[11px] text-slate-500">•</span>
                     <span className="text-[11px] font-semibold text-slate-300">
@@ -1381,7 +1394,7 @@ const providerStatusClass = (status?: string) => {
                     <div className="rounded-xl bg-slate-950/60 border border-slate-800 px-3 divide-y divide-slate-800">
                       <RefRow label="Provider" value={getProviderName(selectedTx)} />
                       <RefRow label="Provider Ref" value={selectedTx.provider_ref_id} />
-                      <RefRow label="Provider Order ID" value={selectedTx.provider_order_id} />
+                      <RefRow label="Provider Order ID" value={displayOrderId(selectedTx)} />
                     </div>
                   </section>
                 </div>
