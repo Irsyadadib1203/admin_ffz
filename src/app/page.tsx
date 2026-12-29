@@ -67,20 +67,20 @@ export default function DashboardPage() {
 
   const [categoryFilter, setCategoryFilter] = useState<string>("Semua");
   const [statusFilter, setStatusFilter] = useState<string>("Semua");
-  const categoryFilterRef = useRef(categoryFilter);
-  const statusFilterRef = useRef(statusFilter);
-  useEffect(() => {
-    categoryFilterRef.current = categoryFilter;
-  }, [categoryFilter]);
-  useEffect(() => {
-    statusFilterRef.current = statusFilter;
-  }, [statusFilter]);
-
-  // Initial load via REST (fetches 20 latest transactions matching active game filter); SSE handles live updates thereafter
+  const [nominalFilter, setNominalFilter] = useState("");
+  const { data: denoms } = useSWR<{ id: number; name: string; game_name: string }[]>(
+    "/admin/dashboard/nominals", fetcher
+  );
   const liveQuery = new URLSearchParams({ limit: "20" });
   if (categoryFilter !== "Semua") liveQuery.set("game_name", categoryFilter);
   if (statusFilter !== "Semua") liveQuery.set("status", statusFilter);
+  if (nominalFilter) liveQuery.set("nominal_id", nominalFilter);
   const swrKey = `/admin/dashboard/recent-transactions?${liveQuery.toString()}`;
+
+  const filters = useRef({ categoryFilter, nominalFilter, statusFilter, swrKey });
+  useEffect(() => {
+    filters.current = { categoryFilter, nominalFilter, statusFilter, swrKey };
+  }, [categoryFilter, nominalFilter, statusFilter, swrKey]);
 
   const { data: initialTxs, mutate: refreshTxs } = useSWR(
     swrKey,
@@ -88,7 +88,7 @@ export default function DashboardPage() {
     { refreshInterval: 0 }
   );
 
-  const [liveTxs, setLiveTxs] = useState<any[] | null>(null);
+  const [liveTxs, setLiveTxs] = useState<{ key: string; rows: any[] } | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
 
   // Load daftar game untuk dropdown filter kategori game (Free Fire, Mobile Legends, dll)
@@ -137,15 +137,10 @@ export default function DashboardPage() {
     }
   };
 
-  // Data transaksi terbaru yang sudah otomatis difilter 20 teratas dari database sesuai game
-  const recentTxs = liveTxs ?? initialTxs ?? [];
-
-  // Sync live state from SWR whenever initial fetch or game filter changes
+  const recentTxs = liveTxs?.key === swrKey ? liveTxs.rows : initialTxs ?? [];
   useEffect(() => {
-    if (initialTxs) {
-      setLiveTxs(initialTxs);
-    }
-  }, [initialTxs]);
+    if (initialTxs) setLiveTxs({ key: swrKey, rows: initialTxs });
+  }, [initialTxs, swrKey]);
 
   // SSE connection — real-time transaction push from backend.
   // Uses a reconnect loop with backoff so the live feed survives
@@ -177,8 +172,8 @@ export default function DashboardPage() {
         try {
           const evt = JSON.parse(e.data);
           if (evt.type === "tx_update" && evt.payload) {
-            const currentFilter = categoryFilterRef.current;
-            const currentStatusFilter = statusFilterRef.current;
+            const { categoryFilter: currentFilter, statusFilter: currentStatusFilter, nominalFilter: denom, swrKey: key } = filters.current;
+            const matchesDenom = !denom || String(evt.payload.nominal_id) === denom;
             const matchesFilter =
               currentFilter === "Semua" ||
               (evt.payload.game_name &&
@@ -188,13 +183,16 @@ export default function DashboardPage() {
               evt.payload.status === currentStatusFilter;
 
             setLiveTxs((prev) => {
-              const withoutUpdated = (prev ?? []).filter(
+              const rows = prev?.key === key ? prev.rows : [];
+              const withoutUpdated = rows.filter(
                 (tx: any) => tx.id !== evt.payload.id
               );
               // Jika status/game berubah dan tidak lagi cocok, hapus item lama
               // dari daftar agar filter live selalu akurat.
-              if (!matchesFilter || !matchesStatus) return withoutUpdated;
-              return [evt.payload, ...withoutUpdated].slice(0, 20);
+              if (!matchesFilter || !matchesStatus || !matchesDenom) {
+                return rows.length === withoutUpdated.length ? prev : { key, rows: withoutUpdated };
+              }
+              return { key, rows: [evt.payload, ...withoutUpdated].slice(0, 20) };
             });
           }
         } catch {
@@ -382,13 +380,13 @@ export default function DashboardPage() {
             </p>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {/* Filter Kategori Game (Free Fire, Mobile Legends, dll) */}
             <div className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700 rounded-xl px-2.5 py-1.5">
               <Filter className="w-3.5 h-3.5 text-slate-400" />
               <select
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => { setCategoryFilter(e.target.value); setNominalFilter(""); }}
                 className="bg-transparent text-xs text-slate-200 focus:outline-none cursor-pointer max-w-[170px]"
                 aria-label="Filter kategori game"
               >
@@ -396,6 +394,23 @@ export default function DashboardPage() {
                 {games?.map((g: any) => (
                   <option key={g.id} value={g.name} className="bg-slate-900 text-white">
                     {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-slate-800/80 border border-slate-700 rounded-xl px-2.5 py-1.5">
+              <Filter className="w-3.5 h-3.5 text-slate-400" />
+              <select
+                value={nominalFilter}
+                onChange={(e) => setNominalFilter(e.target.value)}
+                className="bg-transparent text-xs text-slate-200 focus:outline-none cursor-pointer max-w-[200px]"
+                aria-label="Filter denom"
+              >
+                <option value="" className="bg-slate-900">Semua Denom</option>
+                {denoms?.filter((n) => categoryFilter === "Semua" || n.game_name === categoryFilter).map((n) => (
+                  <option key={n.id} value={n.id} className="bg-slate-900">
+                    {categoryFilter === "Semua" ? n.game_name + " - " : ""}{n.name}
                   </option>
                 ))}
               </select>
@@ -485,7 +500,7 @@ export default function DashboardPage() {
               ) : (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-500">
-                    {categoryFilter !== "Semua" || statusFilter !== "Semua"
+                    {categoryFilter !== "Semua" || nominalFilter || statusFilter !== "Semua"
                       ? "Belum ada transaksi sesuai filter aktif."
                       : "Belum ada transaksi top-up terbaru."}
                   </td>

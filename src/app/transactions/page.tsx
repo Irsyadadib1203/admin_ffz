@@ -144,6 +144,10 @@ const txStatusBadge = (status?: string) => {
   }
 };
 
+function serialNumber(tx: any) {
+  return tx?.sn || (tx?.game?.category === "Voucher" ? "" : tx?.payment_reference);
+}
+
 export default function TransactionsPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -525,7 +529,7 @@ const providerStatusClass = (status?: string) => {
       ref_id: tx.ref_id || "-",
       provider_status: tx.provider_status || "Pending",
       provider_message: tx.provider_message || "Menunggu notifikasi webhook provider",
-      serial_number: tx.payment_reference || "-",
+      serial_number: serialNumber(tx) || "-",
       provider_order_id: displayOrderId(tx) || "-",
       customer_no: tx.customer_id + (tx.server_id ? `(${tx.server_id})` : ""),
       buyer_sku_code: tx.nominal?.provider_product_code || "-",
@@ -560,7 +564,7 @@ const providerStatusClass = (status?: string) => {
     try {
       const res = await api.post(`/admin/transactions/${tx.id}/check-status`);
       const updated = res.data?.data;
-      alert(`Status provider berhasil diperbarui!\n\nStatus: ${updated?.status?.toUpperCase() || "OK"}\nStatus Provider: ${updated?.provider_status || "-"}\nPesan: ${updated?.provider_message || "-"}\nSN/ID: ${updated?.payment_reference || (updated && displayOrderId(updated)) || "-"}`);
+      alert(`Status provider berhasil diperbarui!\n\nStatus: ${updated?.status?.toUpperCase() || "OK"}\nStatus Provider: ${updated?.provider_status || "-"}\nPesan: ${updated?.provider_message || "-"}\nSN/ID: ${serialNumber(updated) || (updated && updated.game?.category !== "Voucher" && displayOrderId(updated)) || "-"}`);
       mutate();
       if (selectedTx && selectedTx.id === tx.id) {
         setSelectedTx(updated);
@@ -1102,9 +1106,9 @@ const providerStatusClass = (status?: string) => {
                 <span className="text-[10px] text-slate-400 block">Serial Number (SN):</span>
                 <span
                   className="font-mono text-xs text-emerald-300 truncate block"
-                  title={responseModal.tx.sn || responseModal.tx.payment_reference}
+                  title={serialNumber(responseModal.tx)}
                 >
-                  {responseModal.tx.sn || responseModal.tx.payment_reference || "-"}
+                  {serialNumber(responseModal.tx) || "-"}
                 </span>
               </div>
 
@@ -1372,9 +1376,9 @@ const providerStatusClass = (status?: string) => {
                           </p>
                           <p
                             className="font-mono text-xs text-emerald-300 truncate"
-                            title={selectedTx.sn || selectedTx.payment_reference || ""}
+                            title={serialNumber(selectedTx) || ""}
                           >
-                            {selectedTx.sn || selectedTx.payment_reference || "-"}
+                            {serialNumber(selectedTx) || "-"}
                           </p>
                         </div>
                       </div>
@@ -1510,7 +1514,7 @@ const providerStatusClass = (status?: string) => {
             </div>
             <p className="text-xs text-amber-300 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 leading-relaxed">
               {bulkModal.action === "retry" && "Rehit hanya mengirim ulang jika pesanan belum pernah sampai ke provider. Jika sudah ada order di provider, sistem hanya mengecek statusnya."}
-              {bulkModal.action === "success" && "SN dibuat otomatis: (nickname/ID). RefId : (invoice). Pastikan barang benar-benar sudah terkirim."}
+              {bulkModal.action === "success" && "SN otomatis hanya untuk produk selain voucher. Pastikan barang benar-benar sudah terkirim."}
               {bulkModal.action === "fail" && "Saldo dikembalikan otomatis hanya untuk pembayaran SALDO. Pembayaran non-saldo (Tripay) TIDAK dikembalikan otomatis. Jalankan Cek Status Provider dulu agar tidak menggagalkan transaksi yang sebenarnya sukses."}
             </p>
             {bulkModal.action !== "retry" && (

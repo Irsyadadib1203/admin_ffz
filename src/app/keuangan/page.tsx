@@ -11,7 +11,6 @@ import {
 import { api } from "@/lib/api";
 import { adminLoadState, financeDataMatchesDate } from "@/lib/admin-load-state";
 import { useMyPermissions } from "@/lib/permissions";
-import ManualOrderFinanceCard from "@/components/ManualOrderFinanceCard";
 import {
   CurrencyEntry,
   convertToIDR,
@@ -23,6 +22,8 @@ import {
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
 type ProviderBreakdown = {
+  manual_success: number;
+  manual_spent_idr: number;
   provider_id: number;
   provider_name: string;
   provider_code: string;
@@ -69,6 +70,7 @@ type TransactionItem = {
 };
 
 type FinanceSummary = {
+  manual_without_cost: number;
   date: string;
   total_spent: number;
   total_transactions: number;
@@ -186,7 +188,7 @@ const currencyForProvider = (p: ProviderBreakdown) =>
     });
 }, [data?.providers, currencies]);
 
-const totalSpentIdr = sortedProviders.reduce((s, p) => s + p.spent_idr, 0);
+const totalSpentIdr = data?.total_spent ?? 0;
 const rateByProvider = (id: number) =>
   sortedProviders.find((p) => p.provider_id === id)?.rate ?? 1;
 const txSpentIDR = (tx: TransactionItem) => {
@@ -226,7 +228,12 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
         current.count += 1;
         grouped.set(name, current);
       });
-    return Array.from(grouped.values()).sort((a, b) => b.total - a.total);
+    const items = Array.from(grouped.values());
+    const provider = sortedProviders.find((p) => p.provider_id === selectedProviderReport.provider_id);
+    if (provider?.manual_success) {
+      items.push({ name: "Order Manual", total: provider.manual_spent_idr, count: provider.manual_success });
+    }
+    return items.sort((a, b) => b.total - a.total);
   }, [data?.transactions, selectedProviderReport, currencies, sortedProviders]);
 
   const formatBalance = (val?: number, unit?: string, symbol?: string) => {
@@ -457,6 +464,11 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
       )}
       {(summaryState === "loading" || summaryState === "unavailable") && <p role="status" className="text-sm text-slate-400">{summaryState === "loading" ? "Memuat ringkasan keuangan…" : "Ringkasan keuangan belum tersedia."}</p>}
       {data && <>
+      {data.manual_without_cost > 0 && (
+        <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
+          {data.manual_without_cost} order manual sukses belum memiliki harga modal. Biayanya belum masuk total penggunaan saldo.
+        </p>
+      )}
       {/* 4 Main Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: TOTAL PENGGUNAAN SALDO (Highlight) */}
@@ -474,7 +486,7 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
               {formatRupiah(totalSpentIdr)}
             </p>
             <p className="mt-1 text-[11px] text-slate-400 leading-tight">
-              Modal provider yang terpotong untuk transaksi sukses
+              Termasuk modal order manual yang sukses
             </p>
           </div>
           <div className="mt-3 pt-3 border-t border-emerald-500/20 flex items-center justify-between text-[11px] text-slate-400">
@@ -791,8 +803,6 @@ const josjisUsage = spentByUser(JOSJIS_USER_ID);
       </section>
 
       </>}
-
-      <ManualOrderFinanceCard date={selectedDate} />
 
       {data && selectedProviderReport && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onClick={() => setSelectedProviderReport(null)}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { createPortal } from "react-dom";
 import {
@@ -33,6 +33,7 @@ import {
   withRateOverride,
 } from "@/lib/currency";
 import ConfirmModal from "@/components/ConfirmModal";
+import BulkSettingsModal, { type BulkAction } from "@/components/BulkSettingsModal";
 import BulkRateModal from "@/components/BulkRateModal";
 import Pagination from "@/components/Pagination";
 
@@ -96,6 +97,12 @@ const parseClockMinutes = (hhmm?: string): number | null => {
   return h * 60 + m;
 };
 
+const hasSchedule = (item: { cutoff_start?: string; cutoff_end?: string }) => {
+  const start = parseClockMinutes(item.cutoff_start);
+  const end = parseClockMinutes(item.cutoff_end);
+  return start !== null && end !== null && start !== end;
+};
+
 const isNominalInCutoff = (item: any): boolean => {
   if (!item?.cutoff_enabled) return false;
   const start = parseClockMinutes(item.cutoff_start);
@@ -157,6 +164,13 @@ export default function NominalsPage() {
   const [bulkSkuProviderId, setBulkSkuProviderId] = useState<number>(0);
   const [bulkSkuEdits, setBulkSkuEdits] = useState<Record<number, { product_code: string; cost_price: string }>>({});
   const [isSavingBulkSku, setIsSavingBulkSku] = useState(false);
+  const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
+  const [bulkNotice, setBulkNotice] = useState("");
+  useEffect(() => {
+    setSelectedIds([]);
+    setBulkNotice("");
+  }, [selectedGame, selectedProvider, search, page, limit, statusFilter, sortBy, sortDir]);
+
   const [isBulkRateOpen, setIsBulkRateOpen] = useState(false);
 
   // Switch Provider Result Modal state
@@ -635,6 +649,17 @@ export default function NominalsPage() {
   };
 
   const selectedNominals = nominals.filter((item: any) => selectedIds.includes(item.id));
+  const scheduledCount = selectedNominals.filter(hasSchedule).length;
+  const openBulkAction = (kind: BulkAction["kind"]) => {
+    setBulkNotice("");
+    setBulkAction({
+      kind,
+      ids: selectedNominals.map((item: { id: number }) => item.id),
+      scheduled: scheduledCount,
+      empty: selectedNominals.filter((n: any) => !n.cutoff_start?.trim() && !n.cutoff_end?.trim()).length,
+    });
+  };
+
   const prepareBulkSku = (providerId: number) => {
     setBulkSkuProviderId(providerId);
     const edits: Record<number, { product_code: string; cost_price: string }> = {};
@@ -816,6 +841,34 @@ export default function NominalsPage() {
         </div>
       </div>
 
+      {selectedNominals.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs">
+          <span className="mr-2 font-semibold text-slate-200">{selectedNominals.length} nominal terpilih</span>
+          <button onClick={() => openBulkAction("active")}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 font-semibold text-sky-300 hover:bg-sky-500/20">
+            <Zap className="h-3.5 w-3.5" /> Status Nominal ({selectedNominals.length})
+          </button>
+          <button onClick={() => openBulkAction("cutoff")} disabled={!scheduledCount}
+            title="Hanya nominal dengan jadwal cut-off yang valid"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 font-semibold text-amber-300 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-40">
+            <Clock className="h-3.5 w-3.5" /> Status Cut-Off ({scheduledCount})
+          </button>
+          <button onClick={() => openBulkAction("schedule")}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 font-semibold text-violet-300 hover:bg-violet-500/20">
+            <Edit2 className="h-3.5 w-3.5" /> Atur Jadwal Cut-Off ({selectedNominals.length})
+          </button>
+          {scheduledCount < selectedNominals.length && (
+            <span className="text-slate-400">{selectedNominals.length - scheduledCount} tanpa jadwal valid</span>
+          )}
+        </div>
+      )}
+      {bulkNotice && (
+        <div role="status" className="flex justify-between rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
+          {bulkNotice}
+          <button onClick={() => setBulkNotice("")} aria-label="Tutup pemberitahuan"><X className="h-4 w-4" /></button>
+        </div>
+      )}
+
       {/* Pricing Table */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
         <div className="overflow-x-auto">
@@ -951,21 +1004,23 @@ export default function NominalsPage() {
                             </span>
                           )}
 
-                          {item.cutoff_enabled && (
+                          {hasSchedule(item) && (
                             <div
                               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-1 text-[10px] ${
                                 cutoffNow
                                   ? "border-rose-500/30 bg-rose-950/40 text-rose-200"
-                                  : "border-amber-500/25 bg-amber-950/30 text-amber-200"
+                                  : item.cutoff_enabled
+                                    ? "border-amber-500/25 bg-amber-950/30 text-amber-200"
+                                    : "border-slate-700 bg-slate-800 text-slate-400"
                               }`}
                               title={`Jadwal Cut-Off otomatis: ${item.cutoff_start} – ${item.cutoff_end} WIB`}
                             >
                               <Clock
                                 className={`h-3 w-3 shrink-0 ${
-                                  cutoffNow ? "text-rose-400" : "text-amber-400"
+                                  cutoffNow ? "text-rose-400" : item.cutoff_enabled ? "text-amber-400" : "text-slate-500"
                                 }`}
                               />
-                              <span className="text-slate-400 font-medium">Cut-Off</span>
+                              <span className="text-slate-400 font-medium">Cut-Off {item.cutoff_enabled ? "ON" : "OFF"}</span>
                               <span className="font-mono font-semibold">
                                 {item.cutoff_start}–{item.cutoff_end} WIB
                               </span>
@@ -1521,6 +1576,19 @@ export default function NominalsPage() {
           </div>,
           document.body
         )}
+      {bulkAction && (
+        <BulkSettingsModal
+          action={bulkAction}
+          onClose={() => setBulkAction(null)}
+          onSaved={(message) => {
+            setBulkAction(null);
+            setBulkNotice(message);
+            setSelectedIds([]);
+            void mutate();
+          }}
+        />
+      )}
+
       {isBulkRateOpen && (
         <BulkRateModal
           providers={Array.isArray(providers) ? providers : []}

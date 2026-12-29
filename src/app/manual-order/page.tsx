@@ -14,6 +14,9 @@ import Pagination from "@/components/Pagination";
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 const paginatedFetcher = (url: string) => api.get(url).then((res) => res.data);
 
+type DeleteScope = { all: boolean; ids?: number[] };
+type DeletePreview = { total: number; processing: number; max_id: number };
+
 type ManualProvider = {
   id: number; name: string; code: string; is_active: boolean; supports_manual: boolean;
   currency_code: string; currency_symbol: string;
@@ -44,6 +47,10 @@ type BulkCheckStatus = {
   started_at?: string | null;
   finished_at?: string | null;
 };
+
+const todayWIB = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta" }).format(new Date());
+const canRehit = (order: ManualOrder) =>
+  order.status === "cancelled" && !order.provider_order_id && !order.raw_response;
 
 const FINAL = ["success", "failed", "cancelled"];
 const statusMeta: Record<string, { t: string; c: string }> = {
@@ -99,8 +106,11 @@ export default function ManualOrderPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [startDate, setStartDate] = useState(todayWIB);
+  const [endDate, setEndDate] = useState(todayWIB);
+  const [retryOrders, setRetryOrders] = useState<ManualOrder[]>([]);
+  const [retryCode, setRetryCode] = useState("");
+  const [retrying, setRetrying] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [checkingId, setCheckingId] = useState<number | null>(null);
 
@@ -118,12 +128,19 @@ export default function ManualOrderPage() {
   histQ.set("limit", String(limit));
   const { data: histRes, mutate: mutateHist, isLoading } = useSWR(
     `/admin/manual-orders/history?${histQ.toString()}`, paginatedFetcher,
-    { refreshInterval: hasActive || bulkCheck?.running ? 2000 : 0 }
+    { refreshInterval: (result) =>
+        hasActive || bulkCheck?.running || result?.data?.some((o: ManualOrder) => !FINAL.includes(o.status)) ? 2000 : 0 }
   );
   const rows: ManualOrder[] = Array.isArray(histRes?.data) ? histRes.data : [];
   const total: number = histRes?.meta?.total ?? rows.length;
   const selectedRows = rows.filter((r) => selectedIds.includes(r.id));
-  const selectedFinalIds = selectedRows.filter((r) => FINAL.includes(r.status)).map((r) => r.id);
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [statusFilter, providerFilter, search, startDate, endDate, page, limit]);
+  const cancelledOrders = selectedRows.filter(canRehit);
+  const deletableIds = selectedRows
+    .filter((r) => FINAL.includes(r.status) || r.status === "processing")
+    .map((r) => r.id);
   const selectedCheckableIds = selectedRows
     .filter((r) => r.status === "sending" || r.status === "processing")
     .map((r) => r.id);
@@ -139,7 +156,9 @@ export default function ManualOrderPage() {
   }, [bulkCheck?.running, mutateHist]);
 
   const [responseModal, setResponseModal] = useState<ManualOrder | null>(null);
-  const [del, setDel] = useState<{ open: boolean; all: boolean; loading: boolean }>({ open: false, all: false, loading: false });
+  const [del, setDel] = useState<{ scope: DeleteScope; preview: DeletePreview } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [delCode, setDelCode] = useState("");
   const [cancelId, setCancelId] = useState<number | null>(null);
 
@@ -192,6 +211,30 @@ export default function ManualOrderPage() {
     }
   };
 
+  const rehit = async () => {
+    if (retrying || !retryOrders.length) return;
+    setRetrying(true);
+    try {
+      await api.post("/admin/manual-orders/rehit", { ids: retryOrders.map((o) => o.id), code: retryCode });
+      setRetryOrders([]);
+      setSelectedIds([]);
+      setStatusFilter("");
+      setSearch("");
+      setStartDate(todayWIB());
+      setEndDate(todayWIB());
+      setPage(1);
+      setNotice({ ok: true, text: retryOrders.length + " order kembali masuk antrean." });
+      void mutateBatches();
+      void mutateHist();
+    } catch (e: any) {
+      alert(e.response?.data?.message || "Gagal melakukan rehit. Periksa riwayat sebelum mencoba lagi.");
+      void mutateHist();
+    } finally {
+      setRetryCode("");
+      setRetrying(false);
+    }
+  };
+
   const checkStatus = async (id: number) => {
     setCheckingId(id);
     try {
@@ -232,19 +275,51 @@ export default function ManualOrderPage() {
     }
   };
 
+  const previewDelete = async (scope: DeleteScope, changed = false) => {
+    setDeleteBusy(true);
+    setDelCode("");
+    setDeleteError("");
+    try {
+      const res = await api.post("/admin/manual-orders/history/delete-preview", scope);
+      const preview: DeletePreview = res.data.data;
+      if (!preview.total) {
+        setDel(null);
+        alert("Tidak ada riwayat yang dapat dihapus. Order Antre dan Mengirim dilewati.");
+        void mutateHist();
+        return;
+      }
+      setDel({ scope, preview });
+      if (changed) setDeleteError("Status order berubah. Periksa jumlah terbaru sebelum mengonfirmasi lagi.");
+    } catch (e: any) {
+      setDel(null);
+      alert(e.response?.data?.message || "Gagal menghitung riwayat yang akan dihapus.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   const doDelete = async () => {
-    setDel((d) => ({ ...d, loading: true }));
+    if (!del || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError("");
     try {
       await api.delete("/admin/manual-orders/history", {
-        data: del.all ? { all: true, code: delCode } : { ids: selectedFinalIds },
+        data: { ...del.scope, confirmed: del.preview, code: del.scope.all ? delCode : undefined },
       });
-      setDel({ open: false, all: false, loading: false });
+      setDel(null);
       setDelCode("");
       setSelectedIds([]);
-      await mutateHist();
+      if (del.scope.all || del.preview.total === rows.length) setPage(1);
+      void mutateHist();
+      void mutateBatches();
     } catch (e: any) {
-      setDel((d) => ({ ...d, loading: false }));
-      alert(e.response?.data?.message || "Gagal menghapus riwayat.");
+      if (e.response?.status === 409) {
+        await previewDelete(del.scope, true);
+      } else {
+        setDeleteError(e.response?.data?.message || "Gagal menghapus riwayat.");
+      }
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -446,6 +521,12 @@ export default function ManualOrderPage() {
               </button>
               {selectedIds.length > 0 && (
                 <>
+                  {cancelledOrders.length > 0 && (
+                    <button onClick={() => setRetryOrders(cancelledOrders)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300">
+                      <Send className="h-3.5 w-3.5" /> Rehit Dibatalkan ({cancelledOrders.length})
+                    </button>
+                  )}
                   <button
                     onClick={startBulkCheck}
                     disabled={startingBulkCheck || Boolean(bulkCheck?.running) || selectedCheckableIds.length === 0}
@@ -460,21 +541,21 @@ export default function ManualOrderPage() {
                     Cek Status Terpilih ({selectedCheckableIds.length})
                   </button>
                   <button
-                    onClick={() => setDel({ open: true, all: false, loading: false })}
-                    disabled={selectedFinalIds.length === 0}
+                    onClick={() => previewDelete({ all: false, ids: deletableIds })}
+                    disabled={deleteBusy || deletableIds.length === 0}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/20 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300 disabled:opacity-40 disabled:cursor-not-allowed"
                     title={
-                      selectedFinalIds.length > 0
-                        ? `Hapus ${selectedFinalIds.length} riwayat final terpilih`
-                        : "Hanya order berstatus Sukses, Gagal, atau Dibatalkan yang dapat dihapus"
+                      deletableIds.length > 0
+                        ? `Hapus ${deletableIds.length} riwayat terpilih`
+                        : "Order Antre dan Mengirim belum bisa dihapus"
                     }
                   >
-                    <Trash2 className="h-3.5 w-3.5" /> Hapus Terpilih ({selectedFinalIds.length})
+                    <Trash2 className="h-3.5 w-3.5" /> Hapus Terpilih ({deletableIds.length})
                   </button>
                 </>
               )}
               {total > 0 && (
-                <button onClick={() => { setDelCode(""); setDel({ open: true, all: true, loading: false }); }} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white">
+                <button disabled={deleteBusy} onClick={() => previewDelete({ all: true })} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white">
                   <Trash2 className="h-3.5 w-3.5" /> Hapus Semua
                 </button>
               )}
@@ -540,14 +621,19 @@ export default function ManualOrderPage() {
                       <span className="block truncate text-slate-400" title={r.message}>{r.message || "-"}</span>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <button
+                      {canRehit(r) ? (
+                        <button onClick={() => setRetryOrders([r])}
+                          className="mr-1.5 inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-300">
+                          <Send className="h-3 w-3" /> Rehit
+                        </button>
+                      ) : <button
                         onClick={() => checkStatus(r.id)}
                         disabled={!canCheck || checkingId === r.id}
                         title={checkTitle}
                         className="mr-1.5 inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-[11px] text-sky-300 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <RefreshCw className={`h-3 w-3 ${checkingId === r.id ? "animate-spin" : ""}`} /> Cek
-                      </button>
+                      </button>}
                       <button onClick={() => setResponseModal(r)} className="inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-[11px] text-indigo-300">
                         <Code2 className="h-3 w-3" /> Response
                       </button>
@@ -564,6 +650,28 @@ export default function ManualOrderPage() {
           onPageChange={(p) => { setPage(p); setSelectedIds([]); }}
           onLimitChange={(l) => { setLimit(l); setPage(1); setSelectedIds([]); }} isLoading={isLoading} />
       </section>
+
+      <ConfirmModal
+        isOpen={retryOrders.length > 0}
+        onClose={() => { if (!retrying) { setRetryOrders([]); setRetryCode(""); } }}
+        onConfirm={rehit} variant="warning" isLoading={retrying}
+        title={"Rehit " + retryOrders.length + " order dibatalkan?"}
+        confirmText="Kirim ke Provider"
+        message={
+          <div className="space-y-3 text-left text-xs">
+            <p>Order akan dikirim dengan tujuan dan referensi semula. Saldo provider dapat terpotong.</p>
+            <ul className="max-h-40 overflow-auto rounded-lg bg-slate-950 p-3 font-mono">
+              {retryOrders.map((o) => (
+                <li key={o.id}>{o.provider_code} · {o.product_code} · {o.target} {o.server_id}</li>
+              ))}
+            </ul>
+            {retryOrders.length > 20 && (
+              <input value={retryCode} onChange={(e) => setRetryCode(e.target.value)}
+                maxLength={6} inputMode="numeric" placeholder="Kode authenticator 6 digit" className={input} />
+            )}
+          </div>
+        }
+      />
 
       {/* Konfirmasi kirim */}
       <ConfirmModal
@@ -598,22 +706,33 @@ export default function ManualOrderPage() {
         message="Order yang belum dikirim dibatalkan. Order yang sudah terkirim tetap berjalan di provider."
       />
 
-      <ConfirmModal
-        isOpen={del.open}
-        onClose={() => !del.loading && setDel({ open: false, all: false, loading: false })}
-        onConfirm={doDelete} variant="danger" isLoading={del.loading}
-        title={del.all ? "Hapus semua riwayat final?" : `Hapus ${selectedFinalIds.length} riwayat terpilih?`}
-        confirmText="Ya, Hapus Permanen"
-        message={
-          <div className="space-y-2 text-left text-xs">
-            <p>Data dihapus permanen dari database. Hanya order berstatus sukses, gagal, atau dibatalkan yang dihapus; order yang masih diproses dilewati.</p>
-            {del.all && (
-              <input value={delCode} onChange={(e) => setDelCode(e.target.value)} maxLength={6} inputMode="numeric"
-                placeholder="Kode authenticator 6 digit" className={`${input} font-mono`} />
-            )}
-          </div>
-        }
-      />
+      {del && (
+        <ConfirmModal
+          isOpen
+          onClose={() => { if (!deleteBusy) { setDel(null); setDelCode(""); } }}
+          onConfirm={doDelete} variant="danger" isLoading={deleteBusy}
+          title={"Hapus " + del.preview.total + (del.scope.all ? " riwayat dari semua tanggal?" : " riwayat terpilih?")}
+          confirmText="Ya, Hapus Riwayat"
+          message={
+            <div className="space-y-3 text-left text-xs">
+              {del.scope.all && <p>Hapus Semua mencakup semua halaman dan tanggal, termasuk di luar filter.</p>}
+              {del.preview.processing > 0 && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200">
+                  <strong>{del.preview.processing} dari {del.preview.total} transaksi masih Diproses.</strong>{" "}
+                  Pengecekan otomatis akan berhenti. Order di provider tidak dibatalkan dan saldo tetap bisa terpotong jika order sukses.
+                </p>
+              )}
+              <p>Order akan hilang dari riwayat dan ekspor. Jika provider mengirim hasil melalui callback, rekap keuangan tetap diperbarui.
+                Order Antre dan Mengirim dilewati.</p>
+              {del.scope.all && (
+                <input value={delCode} onChange={(e) => setDelCode(e.target.value)} maxLength={6} inputMode="numeric"
+                  placeholder="Kode authenticator 6 digit" className={input + " font-mono"} />
+              )}
+              {deleteError && <p role="alert" className="text-rose-300">{deleteError}</p>}
+            </div>
+          }
+        />
+      )}
 
       {responseModal && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 p-4" onClick={() => setResponseModal(null)}>
