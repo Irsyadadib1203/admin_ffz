@@ -331,15 +331,14 @@ export default function TransactionsPage() {
   // Rehit Provider hanya bisa dilakukan jika SEMUA transaksi terpilih:
   // - status processing
   // - provider_status mengandung "pending" (case-insensitive)
-  // - belum punya providerOrderID (belum terkirim ke provider)
+  // - belum punya providerOrderID
   const canBulkRetryProvider = selectedIds.length > 0 && selectedIds.every((id) => {
     const tx = transactions.find((t: any) => t.id === id);
     if (!tx) return false;
     const isProcessing = tx.status === "processing";
     const isPending = (tx.provider_status || "").toLowerCase().includes("pending");
     const noProviderOrder = !tx.provider_order_id || tx.provider_order_id === "" || tx.provider_order_id === "-";
-    const echoedRef = otomaxResponse(tx.provider_callback_data, tx.provider?.code || tx.provider_code)?.websiteRef;
-    return isProcessing && isPending && noProviderOrder && !(echoedRef && echoedRef === tx.provider_ref_id);
+    return isProcessing && isPending && noProviderOrder;
   });
 
   const executeBulkRetryProvider: () => Promise<void> = async () => {
