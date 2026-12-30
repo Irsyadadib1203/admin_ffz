@@ -9,7 +9,7 @@ function unpack(value: unknown): unknown {
 }
 
 export function isOtomaxMember(code?: string) {
-  return /^(?:otomax[-_ ]?)?[abc]$/i.test(String(code ?? "").trim());
+  return /^otomax-[abc]$/i.test(String(code ?? "").trim());
 }
 
 // Preserve the full decoded message. The embedded RefId belongs to OtomaX.
@@ -21,7 +21,8 @@ export function otomaxResponse(raw: unknown, code?: string) {
   if (!response) return null;
   const fields = response as { message?: unknown, parsed_status?: unknown, refid?: unknown };
   const provider = String(code || exchange?.request?.provider || "").trim();
-  if (provider && !isOtomaxMember(provider)) return null;
+  const legacySnapshot = !code && /^[abc]$/i.test(provider);
+  if (provider && !legacySnapshot && !isOtomaxMember(provider)) return null;
 
   let message = typeof fields?.message === "string" ? fields.message :
     typeof response === "string" ? response : "";

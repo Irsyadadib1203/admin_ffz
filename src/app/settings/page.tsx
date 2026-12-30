@@ -54,7 +54,7 @@ type ProviderItem = {
 
 export default function SettingsPage() {
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
-  const memberCode = selectedLog?.provider_name?.match(/^OTOMAX-([ABC])_CALLBACK$/i)?.[1];
+  const memberCode = selectedLog?.provider_name?.match(/^(OTOMAX-[ABC])_CALLBACK$/i)?.[1];
   const memberLog = memberCode ? otomaxResponse(selectedLog.payload, memberCode) : null;
 
   // ─── Profile form ───────────────────────────────────────────────────────────

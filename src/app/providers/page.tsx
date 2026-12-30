@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { isOtomaxMember as isOtomaX } from "@/lib/otomax-response";
 import ManualReferenceSettings from "@/components/ManualReferenceSettings";
 import {
   CurrencyEntry,
@@ -36,7 +37,6 @@ import {
 
 const fetcher = (url: string) => api.get(url).then((res) => res.data.data);
 
-const isOtomaX = (code: string) => ["A", "B", "C"].includes(code.toUpperCase());
 const memberSettingsPath = (code: string) =>
   isOtomaX(code) ? `/admin/providers/otomax/${code.toLowerCase()}` : "/admin/providers/sipas";
 
@@ -103,6 +103,7 @@ type VocaSettings = {
 };
 
 type ASMarketSettings = {
+  callback_url?: string;
   configured: boolean;
   name: string;
   base_url: string;
@@ -496,7 +497,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       } catch {
         // fallback
       }
-    } else if (["ASMARKET", "BOSTGAME", "EXCELLSTORE"].includes(code)) {
+    } else if (["ASMARKET", "JOSJISDIFFA", "BOSTGAME", "EXCELLSTORE"].includes(code)) {
       try {
         const res = await api.get(`/admin/providers/${code.toLowerCase()}`);
         if (request !== manageRequest.current) return;
@@ -1307,6 +1308,7 @@ const saveKiosgamer = async () => {
               </div>
               <div className="flex items-center gap-2">
                 <select
+                  disabled={selected.code.toLowerCase() === "josjisdiffa"}
                   value={providerCurrencyCode}
                   onChange={(e) => setProviderCurrencyCode(e.target.value)}
                   className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
@@ -1323,7 +1325,7 @@ const saveKiosgamer = async () => {
                 </select>
                 <button
                   type="button"
-                  disabled={savingCurrency}
+                  disabled={savingCurrency || selected.code.toLowerCase() === "josjisdiffa"}
                   onClick={async () => {
                     setSavingCurrency(true);
                     setNotice("");
@@ -1666,7 +1668,7 @@ const saveKiosgamer = async () => {
             )}
 
             {/* ASMARKET MODAL CONTENT */}
-            {["ASMARKET", "BOSTGAME","EXCELLSTORE"].includes(selected.code.toUpperCase()) && (
+            {["ASMARKET", "JOSJISDIFFA", "BOSTGAME","EXCELLSTORE"].includes(selected.code.toUpperCase()) && (
               <div className="space-y-4 text-xs">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
@@ -1683,8 +1685,10 @@ const saveKiosgamer = async () => {
                     type="url"
                     value={baseURL}
                     onChange={(e) => setBaseURL(e.target.value)}
+                    readOnly={selected.code.toLowerCase() === "josjisdiffa"}
                     placeholder={
                       {
+                        JOSJISDIFFA: "https://josjistopup.com/api/v2",
                         BOSTGAME: "https://api.bostgame.com",
                         EXCELLSTORE: "https://excellstore.id/api",
                         ASMARKET: "https://api.asmarket.id",
@@ -1714,6 +1718,12 @@ const saveKiosgamer = async () => {
                     />
                   </div>
                 </div>
+                {selected.code.toLowerCase() === "josjisdiffa" && (
+                  <p className="text-[11px] text-slate-400">
+                    Daftarkan URL callback ini di Josjis Topup. Verifikasi menggunakan API key di atas.
+                    <code className="block break-all">{asmarket?.callback_url || "/api/callback/provider/josjisdiffa"}</code>
+                  </p>
+                )}
                 {selected.code.toUpperCase() === "BOSTGAME" && (
                   <p className="text-[11px] text-slate-500">
                     Signature callback BostGame (X-Signature) divalidasi memakai API key di atas, jadi tidak perlu webhook secret terpisah.
@@ -2128,6 +2138,7 @@ const saveKiosgamer = async () => {
               selected.code.toUpperCase() !== "EXCELLENT" && 
               selected.code.toUpperCase() !== "MUMTAZSHOP" &&
               selected.code.toUpperCase() !== "BOSTGAME" &&
+              selected.code.toUpperCase() !== "JOSJISDIFFA" &&
               selected.code.toUpperCase() !== "ONOYSTORE" &&
               selected.code.toUpperCase() !== "ASMARKET" &&
               selected.code.toUpperCase() !== "TOPUPKUY" &&
