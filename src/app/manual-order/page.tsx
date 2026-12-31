@@ -16,12 +16,15 @@ const paginatedFetcher = (url: string) => api.get(url).then((res) => res.data);
 
 type DeleteScope = { all: boolean; ids?: number[] };
 type DeletePreview = { total: number; processing: number; max_id: number };
+type IDVCategory = "game" | "voucher";
+const idvLabels: Record<IDVCategory, string> = { game: "Game", voucher: "Voucher" };
 
 type ManualProvider = {
   id: number; name: string; code: string; is_active: boolean; supports_manual: boolean;
   currency_code: string; currency_symbol: string;
 };
 type ManualOrder = {
+  idv_category?: IDVCategory;
   id: number; batch_id: number; sequence: number; provider_code: string; product_code: string;
   target: string; server_id: string; ref_id: string; provider_order_id: string; status: string;
   provider_status: string; message: string; sn: string; raw_response: string; cost_idr: number;
@@ -69,6 +72,7 @@ export default function ManualOrderPage() {
   // ---- form ----
   const [mode, setMode] = useState<"single" | "bulk">("single");
   const [providerId, setProviderId] = useState(0);
+  const [idvCategory, setIdvCategory] = useState<IDVCategory | "">("");
   const [productCode, setProductCode] = useState("");
   const [target, setTarget] = useState("");
   const [serverId, setServerId] = useState("");
@@ -82,6 +86,8 @@ export default function ManualOrderPage() {
 
   const pid = providerId || usable[0]?.id || 0;
   const prov = usable.find((p) => p.id === pid);
+  const isIDV = prov?.code.toLowerCase() === "idv";
+  const isIDVVoucher = isIDV && idvCategory === "voucher";
 
   // ---- batch aktif ----
   const { data: batches, mutate: mutateBatches } = useSWR<ActiveBatch[]>(
@@ -164,7 +170,9 @@ export default function ManualOrderPage() {
 
   // ---- aksi form ----
   const buildPayload = () => ({
-    mode, provider_id: pid, product_code: productCode.trim(), target: target.trim(), server_id: serverId.trim(),
+    mode, provider_id: pid, product_code: productCode.trim(), target: target.trim(),
+    server_id: isIDVVoucher ? "" : serverId.trim(),
+    ...(isIDV ? { idv_category: idvCategory } : {}),
     qty: mode === "bulk" ? Number(qty) : 1, target_mode: mode === "bulk" ? targetMode : "same",
     cost_per_order: cost.trim() === "" ? null : Number(cost),
   });
@@ -172,6 +180,7 @@ export default function ManualOrderPage() {
   const openPreview = async () => {
     setNotice(null);
     if (!pid) return setNotice({ ok: false, text: "Pilih provider terlebih dahulu." });
+    if (isIDV && !idvCategory) return setNotice({ ok: false, text: "Pilih kategori IDV Game atau Voucher." });
     if (!productCode.trim() || !target.trim()) return setNotice({ ok: false, text: "Kode produk dan nomor tujuan wajib diisi." });
     if (mode === "bulk" && !(Number(qty) >= 1)) return setNotice({ ok: false, text: "Qty tidak valid." });
     try {
@@ -408,19 +417,37 @@ export default function ManualOrderPage() {
 
         <div className="grid gap-3 md:grid-cols-2 text-xs">
           <label className="text-slate-300">Provider *
-            <select value={pid} onChange={(e) => setProviderId(Number(e.target.value))} className={`${input} mt-1`}>
+            <select value={pid} onChange={(e) => {
+              setProviderId(Number(e.target.value));
+              setIdvCategory("");
+            }} className={`${input} mt-1`}>
               {usable.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
             </select>
           </label>
+          {isIDV && (
+            <label className="text-slate-300">Kategori IDV *
+              <select required value={idvCategory} onChange={(e) => {
+                const selected = e.target.value as IDVCategory;
+                setIdvCategory(selected);
+                if (selected === "voucher") setServerId("");
+              }} className={`${input} mt-1`}>
+                <option value="" disabled>Pilih kategori</option>
+                <option value="game">Game</option>
+                <option value="voucher">Voucher</option>
+              </select>
+            </label>
+          )}
           <label className="text-slate-300">Kode Produk / SKU Provider *
             <input value={productCode} onChange={(e) => setProductCode(e.target.value)} placeholder="Kode di sisi provider" className={`${input} mt-1 font-mono`} />
           </label>
           <label className="text-slate-300">{mode === "bulk" ? "Nomor Tujuan (awal) *" : "Nomor Tujuan *"}
             <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="Nomor / ID tujuan" className={`${input} mt-1 font-mono`} />
           </label>
-          <label className="text-slate-300">Server / Zone ID (opsional)
-            <input value={serverId} onChange={(e) => setServerId(e.target.value)} className={`${input} mt-1 font-mono`} />
-          </label>
+          {!isIDVVoucher && (
+            <label className="text-slate-300">Server / Zone ID (opsional)
+              <input value={serverId} onChange={(e) => setServerId(e.target.value)} className={`${input} mt-1 font-mono`} />
+            </label>
+          )}
           {mode === "bulk" && (
             <>
               <label className="text-slate-300">Qty (maks 500) *
@@ -609,7 +636,7 @@ export default function ManualOrderPage() {
                       {new Date(r.created_at).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "medium" })}
                       <span className="block text-slate-500">Batch #{r.batch_id} · #{r.sequence}</span>
                     </td>
-                    <td className="py-3 px-3"><span className="font-semibold text-slate-200">{r.provider_code}</span><span className="block font-mono text-[10px] text-slate-400">{r.product_code}</span></td>
+                    <td className="py-3 px-3"><span className="font-semibold text-slate-200">{r.provider_code}{r.idv_category && ` · ${idvLabels[r.idv_category]}`}</span><span className="block font-mono text-[10px] text-slate-400">{r.product_code}</span></td>
                     <td className="py-3 px-3 font-mono text-slate-100">{r.target}{r.server_id ? ` (${r.server_id})` : ""}</td>
                     <td className="py-3 px-3 font-mono text-[10px] text-slate-400">{r.ref_id}</td>
                     <td className="py-3 px-3">
@@ -662,7 +689,7 @@ export default function ManualOrderPage() {
             <p>Order akan dikirim dengan tujuan dan referensi semula. Saldo provider dapat terpotong.</p>
             <ul className="max-h-40 overflow-auto rounded-lg bg-slate-950 p-3 font-mono">
               {retryOrders.map((o) => (
-                <li key={o.id}>{o.provider_code} · {o.product_code} · {o.target} {o.server_id}</li>
+                <li key={o.id}>{o.provider_code}{o.idv_category && ` · ${idvLabels[o.idv_category]}`} · {o.product_code} · {o.target} {o.server_id}</li>
               ))}
             </ul>
             {retryOrders.length > 20 && (
@@ -686,6 +713,7 @@ export default function ManualOrderPage() {
           preview ? (
             <div className="space-y-2 text-left text-xs">
               <p>Provider: <strong>{prov?.name}</strong> · SKU: <strong className="font-mono">{productCode}</strong></p>
+              {isIDV && idvCategory && <p>Kategori IDV · <strong>{idvLabels[idvCategory]}</strong></p>}
               <p>Jumlah order: <strong>{preview.count}</strong></p>
               <p className="font-mono break-all">
                 Tujuan: {preview.first.join(", ")}{preview.last.length > 0 ? ` … ${preview.last.join(", ")}` : ""}
