@@ -169,11 +169,15 @@ export default function ManualOrderPage() {
   const [cancelId, setCancelId] = useState<number | null>(null);
 
   // ---- aksi form ----
-  const buildPayload = () => ({
-    mode, provider_id: pid, product_code: productCode.trim(), target: target.trim(),
-    server_id: isIDVVoucher ? "" : serverId.trim(),
+  const previewPayload = () => ({
+    mode, provider_id: pid, qty: mode === "bulk" ? Number(qty) : 1,
     ...(isIDV ? { idv_category: idvCategory } : {}),
-    qty: mode === "bulk" ? Number(qty) : 1, target_mode: mode === "bulk" ? targetMode : "same",
+    ...(!isIDVVoucher ? { target: target.trim(), target_mode: mode === "bulk" ? targetMode : "same" } : {}),
+  });
+
+  const buildPayload = () => ({
+    ...previewPayload(), product_code: productCode.trim(),
+    ...(!isIDVVoucher ? { server_id: serverId.trim() } : {}),
     cost_per_order: cost.trim() === "" ? null : Number(cost),
   });
 
@@ -181,11 +185,11 @@ export default function ManualOrderPage() {
     setNotice(null);
     if (!pid) return setNotice({ ok: false, text: "Pilih provider terlebih dahulu." });
     if (isIDV && !idvCategory) return setNotice({ ok: false, text: "Pilih kategori IDV Game atau Voucher." });
-    if (!productCode.trim() || !target.trim()) return setNotice({ ok: false, text: "Kode produk dan nomor tujuan wajib diisi." });
+    if (!productCode.trim()) return setNotice({ ok: false, text: "Kode produk wajib diisi." });
+    if (!isIDVVoucher && !target.trim()) return setNotice({ ok: false, text: "Nomor tujuan wajib diisi." });
     if (mode === "bulk" && !(Number(qty) >= 1)) return setNotice({ ok: false, text: "Qty tidak valid." });
     try {
-      const p = buildPayload();
-      const res = await api.post("/admin/manual-orders/preview", { mode: p.mode, target: p.target, qty: p.qty, target_mode: p.target_mode });
+      const res = await api.post("/admin/manual-orders/preview", previewPayload());
       setCode("");
       setPreview(res.data.data);
     } catch (e: any) {
@@ -367,7 +371,7 @@ export default function ManualOrderPage() {
             <h1 className="text-xl font-bold text-white">Order Manual ke Provider</h1>
             <p className="mt-1 text-sm text-slate-300">
               Kirim order langsung ke provider dengan kode produk bebas. Order ini memakai saldo provider dan <strong>tidak bisa dibatalkan</strong> setelah terkirim.
-              Periksa kode produk dan nomor tujuan dengan teliti.
+              {isIDVVoucher ? "Periksa kode produk dan jumlah voucher dengan teliti." : "Periksa kode produk dan nomor tujuan dengan teliti."}
             </p>
           </div>
         </div>
@@ -429,7 +433,11 @@ export default function ManualOrderPage() {
               <select required value={idvCategory} onChange={(e) => {
                 const selected = e.target.value as IDVCategory;
                 setIdvCategory(selected);
-                if (selected === "voucher") setServerId("");
+                if (selected === "voucher") {
+                  setTarget("");
+                  setServerId("");
+                  setTargetMode("same");
+                }
               }} className={`${input} mt-1`}>
                 <option value="" disabled>Pilih kategori</option>
                 <option value="game">Game</option>
@@ -440,29 +448,31 @@ export default function ManualOrderPage() {
           <label className="text-slate-300">Kode Produk / SKU Provider *
             <input value={productCode} onChange={(e) => setProductCode(e.target.value)} placeholder="Kode di sisi provider" className={`${input} mt-1 font-mono`} />
           </label>
-          <label className="text-slate-300">{mode === "bulk" ? "Nomor Tujuan (awal) *" : "Nomor Tujuan *"}
-            <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="Nomor / ID tujuan" className={`${input} mt-1 font-mono`} />
-          </label>
           {!isIDVVoucher && (
-            <label className="text-slate-300">Server / Zone ID (opsional)
-              <input value={serverId} onChange={(e) => setServerId(e.target.value)} className={`${input} mt-1 font-mono`} />
-            </label>
+            <>
+              <label className="text-slate-300">{mode === "bulk" ? "Nomor Tujuan (awal) *" : "Nomor Tujuan *"}
+                <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="Nomor / ID tujuan" className={`${input} mt-1 font-mono`} />
+              </label>
+              <label className="text-slate-300">Server / Zone ID (opsional)
+                <input value={serverId} onChange={(e) => setServerId(e.target.value)} className={`${input} mt-1 font-mono`} />
+              </label>
+            </>
           )}
           {mode === "bulk" && (
-            <>
-              <label className="text-slate-300">Qty (maks 500) *
-                <input type="number" min={1} max={500} value={qty} onChange={(e) => setQty(e.target.value)} className={`${input} mt-1`} />
-              </label>
-              <div className="text-slate-300">Mode Nomor Tujuan
-                <div className="grid grid-cols-2 gap-2 mt-1">
-                  <button type="button" className={pillBtn(targetMode === "same")} onClick={() => setTargetMode("same")}>Sama semua</button>
-                  <button type="button" className={pillBtn(targetMode === "sequential")} onClick={() => setTargetMode("sequential")}>Berurutan (+1)</button>
-                </div>
-                {targetMode === "sequential" && (
-                  <p className="text-[10px] text-amber-300 mt-1">Hanya untuk nomor angka (pulsa, PLN, voucher). Jangan dipakai untuk ID game.</p>
-                )}
+            <label className="text-slate-300">Qty (maks 500) *
+              <input type="number" min={1} max={500} value={qty} onChange={(e) => setQty(e.target.value)} className={`${input} mt-1`} />
+            </label>
+          )}
+          {mode === "bulk" && !isIDVVoucher && (
+            <div className="text-slate-300">Mode Nomor Tujuan
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                <button type="button" className={pillBtn(targetMode === "same")} onClick={() => setTargetMode("same")}>Sama semua</button>
+                <button type="button" className={pillBtn(targetMode === "sequential")} onClick={() => setTargetMode("sequential")}>Berurutan (+1)</button>
               </div>
-            </>
+              {targetMode === "sequential" && (
+                <p className="text-[10px] text-amber-300 mt-1">Hanya untuk nomor angka (pulsa, PLN, voucher). Jangan dipakai untuk ID game.</p>
+              )}
+            </div>
           )}
           <label className="text-slate-300">Harga modal per order (opsional{prov ? `, dalam ${prov.currency_code}` : ""})
             <input type="number" step="any" min="0" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="Kosong = tidak dihitung di Keuangan" className={`${input} mt-1 font-mono`} />
@@ -637,7 +647,7 @@ export default function ManualOrderPage() {
                       <span className="block text-slate-500">Batch #{r.batch_id} · #{r.sequence}</span>
                     </td>
                     <td className="py-3 px-3"><span className="font-semibold text-slate-200">{r.provider_code}{r.idv_category && ` · ${idvLabels[r.idv_category]}`}</span><span className="block font-mono text-[10px] text-slate-400">{r.product_code}</span></td>
-                    <td className="py-3 px-3 font-mono text-slate-100">{r.target}{r.server_id ? ` (${r.server_id})` : ""}</td>
+                    <td className="py-3 px-3 font-mono text-slate-100">{r.target || "—"}{r.server_id ? ` (${r.server_id})` : ""}</td>
                     <td className="py-3 px-3 font-mono text-[10px] text-slate-400">{r.ref_id}</td>
                     <td className="py-3 px-3">
                       <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${m.c}`}>{m.t}</span>
@@ -686,10 +696,10 @@ export default function ManualOrderPage() {
         confirmText="Kirim ke Provider"
         message={
           <div className="space-y-3 text-left text-xs">
-            <p>Order akan dikirim dengan tujuan dan referensi semula. Saldo provider dapat terpotong.</p>
+            <p>Order akan dikirim dengan referensi semula. Saldo provider dapat terpotong.</p>
             <ul className="max-h-40 overflow-auto rounded-lg bg-slate-950 p-3 font-mono">
               {retryOrders.map((o) => (
-                <li key={o.id}>{o.provider_code}{o.idv_category && ` · ${idvLabels[o.idv_category]}`} · {o.product_code} · {o.target} {o.server_id}</li>
+                <li key={o.id}>{o.provider_code}{o.idv_category && ` · ${idvLabels[o.idv_category]}`} · {o.product_code}{o.idv_category !== "voucher" && ` · ${o.target} ${o.server_id}`}</li>
               ))}
             </ul>
             {retryOrders.length > 20 && (
@@ -715,9 +725,11 @@ export default function ManualOrderPage() {
               <p>Provider: <strong>{prov?.name}</strong> · SKU: <strong className="font-mono">{productCode}</strong></p>
               {isIDV && idvCategory && <p>Kategori IDV · <strong>{idvLabels[idvCategory]}</strong></p>}
               <p>Jumlah order: <strong>{preview.count}</strong></p>
-              <p className="font-mono break-all">
-                Tujuan: {preview.first.join(", ")}{preview.last.length > 0 ? ` … ${preview.last.join(", ")}` : ""}
-              </p>
+              {!isIDVVoucher && (
+                <p className="font-mono break-all">
+                  Tujuan: {preview.first.join(", ")}{preview.last.length > 0 ? ` … ${preview.last.join(", ")}` : ""}
+                </p>
+              )}
               <p className="text-amber-300">Order yang sudah terkirim tidak dapat dibatalkan. Bulk dikirim 10 trx/detik tanpa menunggu respons provider (berhenti otomatis jika 3 order berturut-turut bermasalah).</p>
               {preview.need_2fa && (
                 <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} inputMode="numeric"
