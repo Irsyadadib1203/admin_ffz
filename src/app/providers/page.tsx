@@ -102,7 +102,10 @@ type VocaSettings = {
   callback_key_configured: boolean;
 };
 
+const keyProviderCodes = ["ASMARKET", "JOSJISDIFFA", "BOSTGAME", "EXCELLSTORE", "ISYANASTORE", "NEKOMON"];
+
 type ASMarketSettings = {
+  secret_configured?: boolean;
   callback_url?: string;
   configured: boolean;
   name: string;
@@ -246,6 +249,7 @@ const [vocaCallbackKey, setVocaCallbackKey] = useState("");
 
     // ASMarket State
   const [asmarket, setAsmarket] = useState<ASMarketSettings | null>(null);
+  const [isyanaSecret, setIsyanaSecret] = useState("");
   // Onoystore State
   const [onoystore, setOnoystore] = useState<OnoystoreSettings | null>(null);
 
@@ -437,6 +441,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
     setExcellentSecret("");
     setExcellent(null);
     setAsmarket(null);
+    setIsyanaSecret("");
     setOnoystore(null);
     setTopupkuy(null);
     setVoca(null);
@@ -497,7 +502,7 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
       } catch {
         // fallback
       }
-    } else if (["ASMARKET", "JOSJISDIFFA", "BOSTGAME", "EXCELLSTORE"].includes(code)) {
+    } else if (keyProviderCodes.includes(code)) {
       try {
         const res = await api.get(`/admin/providers/${code.toLowerCase()}`);
         if (request !== manageRequest.current) return;
@@ -690,9 +695,11 @@ const [denstrixUsername, setDenstrixUsername] = useState("");
         name,
         base_url: baseURL,
         api_key: apiKey,
+        ...(code === "isyanastore" ? { secret: isyanaSecret } : {}),
         is_active: isActive,
       });
       setAPIKey("");
+      setIsyanaSecret("");
       const fresh = await api.get(`/admin/providers/${code}`);
       setAsmarket(fresh.data.data);
       await mutate();
@@ -1668,7 +1675,7 @@ const saveKiosgamer = async () => {
             )}
 
             {/* ASMARKET MODAL CONTENT */}
-            {["ASMARKET", "JOSJISDIFFA", "BOSTGAME","EXCELLSTORE"].includes(selected.code.toUpperCase()) && (
+            {keyProviderCodes.includes(selected.code.toUpperCase()) && (
               <div className="space-y-4 text-xs">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Nama Provider</label>
@@ -1685,7 +1692,7 @@ const saveKiosgamer = async () => {
                     type="url"
                     value={baseURL}
                     onChange={(e) => setBaseURL(e.target.value)}
-                    readOnly={selected.code.toLowerCase() === "josjisdiffa"}
+                    readOnly={["josjisdiffa", "isyanastore"].includes(selected.code.toLowerCase())}
                     placeholder={
                       {
                         JOSJISDIFFA: "https://josjistopup.com/api/v2",
@@ -1700,7 +1707,7 @@ const saveKiosgamer = async () => {
 
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">
-                    API Key {selected.name}{" "}
+                    {selected.code.toLowerCase() === "isyanastore" ? "Merchant ID" : "API Key"} {selected.name}{" "}
                     {asmarket?.api_key_configured && <span className="text-emerald-400">(sudah tersimpan)</span>}
                   </label>
                   <div className="relative">
@@ -1711,13 +1718,35 @@ const saveKiosgamer = async () => {
                       onChange={(e) => setAPIKey(e.target.value)}
                       placeholder={
                         asmarket?.api_key_configured
-                          ? "Kosongkan untuk mempertahankan API key saat ini"
-                          : `Masukkan API key ${selected.name}`
+                          ? "Kosongkan untuk mempertahankan nilai saat ini"
+                          : selected.code.toLowerCase() === "isyanastore" ? "Masukkan Merchant ID" : `Masukkan API key ${selected.name}`
                       }
                       className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-10 pr-3 font-mono text-slate-100"
                     />
                   </div>
                 </div>
+                {selected.code.toLowerCase() === "isyanastore" && (
+                  <div>
+                    <label htmlFor="isyana-secret" className="block text-slate-300 font-medium mb-1">
+                      Secret Key {asmarket?.secret_configured && <span className="text-emerald-400">(sudah tersimpan)</span>}
+                    </label>
+                    <input id="isyana-secret" type="password" autoComplete="new-password"
+                      value={isyanaSecret} onChange={(e) => setIsyanaSecret(e.target.value)}
+                      placeholder={asmarket?.secret_configured ? "Kosongkan untuk mempertahankan Secret Key" : "Masukkan Secret Key"}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-slate-100"
+                    />
+                  </div>
+                )}
+                {["isyanastore", "nekomon"].includes(selected.code.toLowerCase()) && (
+                  <div className="space-y-1 text-[11px] text-slate-400">
+                    {selected.code.toLowerCase() === "isyanastore"
+                      ? "Daftarkan URL callback ini di dashboard IsyanaStore."
+                      : "Nekomon menerima URL callback saat order dikirim."}
+                    {asmarket?.callback_url
+                      ? <code className="block break-all text-indigo-300">{asmarket.callback_url}</code>
+                      : <p className="text-amber-400">Pastikan PUBLIC_API_URL di backend sudah diatur untuk callback.</p>}
+                  </div>
+                )}
                 {selected.code.toLowerCase() === "josjisdiffa" && (
                   <p className="text-[11px] text-slate-400">
                     Daftarkan URL callback ini di Josjis Topup. Verifikasi menggunakan API key di atas.
@@ -2137,14 +2166,11 @@ const saveKiosgamer = async () => {
               selected.code.toUpperCase() !== "FFZSTORE" &&
               selected.code.toUpperCase() !== "EXCELLENT" && 
               selected.code.toUpperCase() !== "MUMTAZSHOP" &&
-              selected.code.toUpperCase() !== "BOSTGAME" &&
-              selected.code.toUpperCase() !== "JOSJISDIFFA" &&
+              !keyProviderCodes.includes(selected.code.toUpperCase()) &&
               selected.code.toUpperCase() !== "ONOYSTORE" &&
-              selected.code.toUpperCase() !== "ASMARKET" &&
               selected.code.toUpperCase() !== "TOPUPKUY" &&
               selected.code.toUpperCase() !== "VOCA" &&
               selected.code.toUpperCase() !== "VOCAGAME" &&
-              selected.code.toUpperCase() !== "EXCELLSTORE" &&
               selected.code.toUpperCase() !== "VEXAGAME" &&
               selected.code.toUpperCase() !== "SIPAS" &&
               selected.code.toUpperCase() !== "SIPASTK" &&
