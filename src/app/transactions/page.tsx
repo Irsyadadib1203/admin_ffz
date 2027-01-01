@@ -145,7 +145,7 @@ const txStatusBadge = (status?: string) => {
 };
 
 function serialNumber(tx: any) {
-  return tx?.sn || (tx?.game?.category === "Voucher" ? "" : tx?.payment_reference);
+  return tx?.sn || "";
 }
 
 export default function TransactionsPage() {
@@ -563,7 +563,7 @@ const providerStatusClass = (status?: string) => {
     try {
       const res = await api.post(`/admin/transactions/${tx.id}/check-status`);
       const updated = res.data?.data;
-      alert(`Status provider berhasil diperbarui!\n\nStatus: ${updated?.status?.toUpperCase() || "OK"}\nStatus Provider: ${updated?.provider_status || "-"}\nPesan: ${updated?.provider_message || "-"}\nSN/ID: ${serialNumber(updated) || (updated && updated.game?.category !== "Voucher" && displayOrderId(updated)) || "-"}`);
+      alert(`Status provider berhasil diperbarui!\n\nStatus: ${updated?.status?.toUpperCase() || "OK"}\nStatus Provider: ${updated?.provider_status || "-"}\nPesan: ${updated?.provider_message || "-"}\nSN: ${serialNumber(updated) || "-"}`);
       mutate();
       if (selectedTx && selectedTx.id === tx.id) {
         setSelectedTx(updated);
@@ -1513,7 +1513,7 @@ const providerStatusClass = (status?: string) => {
             </div>
             <p className="text-xs text-amber-300 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 leading-relaxed">
               {bulkModal.action === "retry" && "Rehit hanya mengirim ulang jika pesanan belum pernah sampai ke provider. Jika sudah ada order di provider, sistem hanya mengecek statusnya."}
-              {bulkModal.action === "success" && "SN otomatis hanya untuk produk selain voucher. Pastikan barang benar-benar sudah terkirim."}
+              {bulkModal.action === "success" && "SN custom hanya dibuat untuk kategori Games. Pastikan barang benar-benar sudah terkirim."}
               {bulkModal.action === "fail" && "Saldo dikembalikan otomatis hanya untuk pembayaran SALDO. Pembayaran non-saldo (Tripay) TIDAK dikembalikan otomatis. Jalankan Cek Status Provider dulu agar tidak menggagalkan transaksi yang sebenarnya sukses."}
             </p>
             {bulkModal.action !== "retry" && (
@@ -1694,7 +1694,7 @@ const providerStatusClass = (status?: string) => {
           {
             name: "sn",
             label: "Serial Number (SN) / Kode Voucher",
-            placeholder: "Kosongkan = otomatis (nickname/ID. RefId : invoice)",
+            placeholder: "Kosongkan untuk SN otomatis khusus Games",
             required: false,
           },
           {
